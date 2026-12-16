@@ -22,6 +22,8 @@ Other projects that bring code into Lean, to study and compare with leanlift.
   <https://willcrichton.net/notes/verus-lean-bitset/>
 - Velvet 2.0, Ilya Sergey's verifier. <https://lnkd.in/p/g_GTa7H2>
 - Adam Chlipala, a series on verified code built by small refinement steps.
+- DeepMind's formal-papers, a collection of formalized papers.
+  <https://github.com/google-deepmind/formal-papers>
 
 ## Lean checkers and libraries
 
@@ -33,3 +35,8 @@ Other projects that bring code into Lean, to study and compare with leanlift.
   leanlift to use it for faster verification. <https://lnkd.in/p/gyA96kVc>
 - [ ] **lean-cloud**: runs Lean in parallel across workers. Allow leanlift to
   use it for faster verification. <https://lnkd.in/p/g75Vmn5K>
+
+## Optional tools
+
+- [ ] **everystate**: a TLA+ model checker written in Rust that replaces TLC. Add it as an
+  optional tool of leanlift. <https://github.com/mattzcarey/everystate>
