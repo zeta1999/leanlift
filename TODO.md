@@ -22,3 +22,14 @@ Other projects that bring code into Lean, to study and compare with leanlift.
   <https://willcrichton.net/notes/verus-lean-bitset/>
 - Velvet 2.0, Ilya Sergey's verifier. <https://lnkd.in/p/g_GTa7H2>
 - Adam Chlipala, a series on verified code built by small refinement steps.
+
+## Lean checkers and libraries
+
+- [ ] **con-leche**: an outside Lean proof checker, proven never to accept
+  False. <https://lnkd.in/p/grmbUMQn>
+- [ ] **con-ron**: its Rust port, proved equivalent with Aeneas.
+  <https://lnkd.in/p/gJaKTXp9>
+- [ ] **MathGraph**: a Lean kernel about 14 times faster on Mathlib. Allow
+  leanlift to use it for faster verification. <https://lnkd.in/p/gyA96kVc>
+- [ ] **lean-cloud**: runs Lean in parallel across workers. Allow leanlift to
+  use it for faster verification. <https://lnkd.in/p/g75Vmn5K>
