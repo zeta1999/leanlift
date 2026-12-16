@@ -24,6 +24,11 @@ Other projects that bring code into Lean, to study and compare with leanlift.
 - Adam Chlipala, a series on verified code built by small refinement steps.
 - DeepMind's formal-papers, a collection of formalized papers.
   <https://github.com/google-deepmind/formal-papers>
+- LLNL FPChecker, finds floating-point errors in HPC code.
+  <https://github.com/LLNL/FPChecker>
+- TorchLean, verified neural-network examples.
+  <https://robertboy18.github.io/TorchLean-Verified-Examples/>
+- OpenAI's Lean certificates for Navier-Stokes and Euler results.
 
 ## Lean checkers and libraries
 
@@ -36,7 +41,14 @@ Other projects that bring code into Lean, to study and compare with leanlift.
 - [ ] **lean-cloud**: runs Lean in parallel across workers. Allow leanlift to
   use it for faster verification. <https://lnkd.in/p/g75Vmn5K>
 
+## Numerics
+
+- [ ] **lean-dojo FloatLib**: floating point in Lean, for leanlift's numeric
+  code. <https://github.com/lean-dojo/FloatLib>
+
 ## Optional tools
 
 - [ ] **everystate**: a TLA+ model checker written in Rust that replaces TLC. Add it as an
   optional tool of leanlift. <https://github.com/mattzcarey/everystate>
+- [ ] **TLA+ model checking on a GPU**, reported 4,600 times faster.
+  <https://praveenperera.com/blog/tla-model-checking-4600x-faster-on-a-gpu/>
