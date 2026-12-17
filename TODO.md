@@ -29,6 +29,9 @@ Other projects that bring code into Lean, to study and compare with leanlift.
 - TorchLean, verified neural-network examples.
   <https://robertboy18.github.io/TorchLean-Verified-Examples/>
 - OpenAI's Lean certificates for Navier-Stokes and Euler results.
+- matrix-math-publish: certified upper bounds on the matrix multiplication
+  exponent, checked by a ~459 MB generated Lean certificate run with native
+  evaluation. <https://github.com/bsd-developer/matrix-math-publish>
 
 ## Lean checkers and libraries
 
