@@ -55,3 +55,33 @@ Other projects that bring code into Lean, to study and compare with leanlift.
   optional tool of leanlift. <https://github.com/mattzcarey/everystate>
 - [ ] **TLA+ model checking on a GPU**, reported 4,600 times faster.
   <https://praveenperera.com/blog/tla-model-checking-4600x-faster-on-a-gpu/>
+
+## Agents and quantum (cross-listed, 2026-12-22)
+
+- [ ] **Kiro (AWS)** proves properties of its own agent harness in Lean 4, and
+  found real bugs that way. <https://lnkd.in/p/gYkBewhS>,
+  <https://lnkd.in/p/g86q5NQD> (also in le-harnais-v0)
+- [ ] **LeanDojo-v2** (arXiv 2611.09048): a library for AI-assisted proving in
+  Lean; runs local Hugging Face models and fine-tuned (LoRA) checkpoints.
+  <https://pypi.org/project/lean-dojo-v2/> (also in le-harnais-v0)
+- [ ] **Paper2Lean** (arXiv 2611.26272): agentic autoformalization of research
+  papers. Code: <https://github.com/TTony2019/OptPaper>. The paper ran it only
+  through Codex CLI; local models are untested. (also in le-harnais-v0)
+- [ ] **QSP / Hamiltonian simulation checking.** Automated verification of
+  Hamiltonian simulation circuits up to 256 qubits, arXiv 2610.39491.
+  <https://lnkd.in/p/ggwhFHjd> (also in aria)
+- [ ] **QECLean.** Quantum error-correcting codes formalized in Lean.
+  <https://lnkd.in/p/gHTcmfmt> (also in aria)
+- [ ] **DeepMind formal-quantum-computation.** A quantum Hoare logic library in
+  Lean 4. <https://github.com/google-deepmind/formal-quantum-computation>
+  (also in aria)
+- [ ] **Phased outcome-complete simulation** (arXiv 2603.24717), with
+  Microsoft's pauliverse Pauli-frame tool.
+  <https://github.com/microsoft/qdk-ec/tree/main/pauliverse> (also in aria)
+
+### Reading
+
+- AxQM, a Lean benchmark built from Nielsen and Chuang, arXiv 2609.05157.
+  (also in aria)
+- Quantum linear optics formalized in Lean, with Quandela.
+  <https://lnkd.in/p/g_TGRCCM> (also in aria)
