@@ -32,6 +32,9 @@ Other projects that bring code into Lean, to study and compare with leanlift.
 - matrix-math-publish: certified upper bounds on the matrix multiplication
   exponent, checked by a ~459 MB generated Lean certificate run with native
   evaluation. <https://github.com/bsd-developer/matrix-math-publish>
+- VeriCodeGen, AI for Verifiable Coding (NeurIPS 2026 workshop, saved
+  2026-09-03): its Lean Refactor Arena benchmark and papers. Submission
+  deadlines have passed; reading only.
 
 ## Lean checkers and libraries
 
