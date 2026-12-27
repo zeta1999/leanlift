@@ -39,6 +39,8 @@ Other projects that bring code into Lean, to study and compare with leanlift.
   <https://github.com/openai/LongGapsBetweenPrimes>
 - anthropics/fermats-last-theorem, Fermat's Last Theorem in Lean 4 (saved
   2026-09-05). <https://github.com/anthropics/fermats-last-theorem>
+- leanprover-community/riemann-hypothesis, a Lean formalization project (saved
+  2026-11-24). <https://github.com/leanprover-community/riemann-hypothesis>
 
 ## Lean checkers and libraries
 
