@@ -41,6 +41,8 @@ Other projects that bring code into Lean, to study and compare with leanlift.
   2026-09-05). <https://github.com/anthropics/fermats-last-theorem>
 - leanprover-community/riemann-hypothesis, a Lean formalization project (saved
   2026-11-24). <https://github.com/leanprover-community/riemann-hypothesis>
+- Google Research/Cogentic, "Unconditional Integer Factorization in Time
+  L_N[1/3, O(1)]", with an AI-made Lean 4 formalization (saved 2026-12-09).
 
 ## Lean checkers and libraries
 
