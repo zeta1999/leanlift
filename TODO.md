@@ -35,6 +35,10 @@ Other projects that bring code into Lean, to study and compare with leanlift.
 - VeriCodeGen, AI for Verifiable Coding (NeurIPS 2026 workshop, saved
   2026-09-03): its Lean Refactor Arena benchmark and papers. Submission
   deadlines have passed; reading only.
+- openai/LongGapsBetweenPrimes, a Lean prime-gap bound (saved 2026-09-04).
+  <https://github.com/openai/LongGapsBetweenPrimes>
+- anthropics/fermats-last-theorem, Fermat's Last Theorem in Lean 4 (saved
+  2026-09-05). <https://github.com/anthropics/fermats-last-theorem>
 
 ## Lean checkers and libraries
 
