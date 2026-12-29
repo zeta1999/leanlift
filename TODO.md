@@ -43,6 +43,18 @@ Other projects that bring code into Lean, to study and compare with leanlift.
   2026-11-24). <https://github.com/leanprover-community/riemann-hypothesis>
 - Google Research/Cogentic, "Unconditional Integer Factorization in Time
   L_N[1/3, O(1)]", with an AI-made Lean 4 formalization (saved 2026-12-09).
+- githubnext/pdd-kit, a proof-driven development kit for coding agents (todo
+  mails 2026-12-29). <https://github.com/githubnext/pdd-kit>
+- Specular, push-button model checking, on Murat Demirbas's blog (todo mails
+  2026-12-29).
+- ahmadmustafaanis/KernelProof, Lean 4 equivalence of Triton/CUDA kernels
+  against PyTorch (todo mails 2026-12-29).
+  <https://github.com/ahmadmustafaanis/KernelProof>
+- aws-samples/sample-minimal-lean-agent, a minimal agent harness in Lean 4
+  (todo mails 2026-12-29).
+  <https://github.com/aws-samples/sample-minimal-lean-agent>
+- anthropics/rattle, to compare with leanlift (todo mails 2026-12-29).
+  <https://github.com/anthropics/rattle>
 
 ## Lean checkers and libraries
 
@@ -96,3 +108,5 @@ Other projects that bring code into Lean, to study and compare with leanlift.
   (also in aria)
 - Quantum linear optics formalized in Lean, with Quandela.
   <https://lnkd.in/p/g_TGRCCM> (also in aria)
+- "Discovering formally verified quantum programs with AI", arXiv 2611.09822
+  (todo mails 2026-12-29).
