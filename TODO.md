@@ -55,6 +55,8 @@ Other projects that bring code into Lean, to study and compare with leanlift.
   <https://github.com/aws-samples/sample-minimal-lean-agent>
 - anthropics/rattle, to compare with leanlift (todo mails 2026-12-29).
   <https://github.com/anthropics/rattle>
+- Precision Atlas, Lean-verified precision choices for scientific kernels
+  (Sharma, Raman, arXiv 2611.40410) (ranked tables 2026-12-29).
 
 ## Lean checkers and libraries
 
