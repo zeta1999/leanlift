@@ -110,3 +110,6 @@ Other projects that bring code into Lean, to study and compare with leanlift.
   <https://lnkd.in/p/g_TGRCCM> (also in aria)
 - "Discovering formally verified quantum programs with AI", arXiv 2611.09822
   (todo mails 2026-12-29).
+- "End-to-End Formalization of Quantum Error Correction", arXiv 2605.16523, a
+  second Lean QEC library to compare with QECLean above (link lists
+  2026-12-29).
