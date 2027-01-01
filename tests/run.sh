@@ -159,6 +159,9 @@ for pair in "streamed:$TMP/BadStreamed.lean" "avg:$TMP/BadAvg.lean" "streamed:$T
   fi
 done
 
+echo "== negative: what lift prove must not certify (needs lean) =="
+tests/prove_gate.sh || fail=1
+
 echo "== models (M1 native checker — docs/PLAN-models.md Phase 0) =="
 # positive: the tiny FSM checks clean (exit 0), family auto-detected.
 if "$LIFT" model check examples/models/tiny.model.toml --out "$TMP/tiny.json" >"$TMP/tiny.out" 2>&1; then

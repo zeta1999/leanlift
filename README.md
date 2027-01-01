@@ -170,7 +170,7 @@ needs the libcc2rs pointer runtime — the lane is for pointer-free kernels.
 ## L3 — proof (`lift prove`)
 
 Beyond L1 conformance, `lift prove` discharges a theorem on the *extracted* model
-and certifies it **sorry-free** (`#print axioms` shows no `sorryAx`):
+and certifies it **sorry-free** (its axioms are Lean's standard three, no `sorryAx`):
 
 ```
 lift prove rust-isqrt    # isqrt_correct: r·r ≤ n < (r+1)²              (a LOOP)
@@ -180,7 +180,9 @@ lift prove rust-bisect   # bisect_correct: lo² ≤ n < (lo+eps+1)²   (bisectio
 ```
 
 A false theorem fails to elaborate and exits nonzero — the Lean kernel is the
-gate. (Float kernels stay at L1: native `Float` is `@[extern]`, opaque to the
+gate. The engine lists the axioms of every theorem itself, whether or not the proof
+file prints them, and accepts those three only: a `sorry`, an `axiom` of the proof's
+own or `native_decide` is refused ([`tests/prove_gate.sh`](tests/prove_gate.sh)). (Float kernels stay at L1: native `Float` is `@[extern]`, opaque to the
 kernel; a certified rounding-bound track is in [`docs/float-formats.md`](docs/float-formats.md).)
 
 ## Behavioural models (`lift model`)

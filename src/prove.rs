@@ -1,6 +1,7 @@
 //! L3 proof path (SPEC §10): assemble the Aeneas-extracted model with a proven
 //! theorem fragment, elaborate it through the Aeneas Lean environment, and
-//! certify it **sorry-free** (kernel-checked, no `sorryAx`). This is the rung
+//! certify it **sorry-free** (kernel-checked, on Lean's standard axioms alone,
+//! which the engine lists itself for every theorem). This is the rung
 //! above L1 conformance: not "agrees on N vectors" but "a theorem holds ∀".
 
 use std::path::Path;
@@ -9,12 +10,17 @@ use std::process::Command;
 pub struct ProofReport {
     pub theorems: Vec<String>,
     pub axioms: Vec<String>,
+    /// `theorem: axiom` for every axiom outside [`ALLOWED_AXIOMS`].
+    pub rejected: Vec<String>,
     pub sorry_free: bool,
 }
 
 /// Assemble `import Aeneas … namespace kernel <def> <fragment> end kernel`, run
 /// it via `lake env lean` from Aeneas's built Lean backend, and inspect the
 /// `#print axioms` output for `sorryAx`.
+///
+/// The axioms come from the engine's own [`axiom_audit`], appended after the
+/// fragment: what the fragment prints, or forgets to print, decides nothing.
 pub fn prove_aeneas(
     def: &str,
     frag_path: &Path,
@@ -23,14 +29,8 @@ pub fn prove_aeneas(
 ) -> Result<ProofReport, String> {
     let frag = std::fs::read_to_string(frag_path)
         .map_err(|e| format!("cannot read proof fragment {}: {e}", frag_path.display()))?;
-    let theorems: Vec<String> = frag
-        .lines()
-        .filter_map(|l| l.strip_prefix("theorem "))
-        .map(|r| {
-            r.chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect::<String>()
-        })
-        .filter(|s| !s.is_empty())
-        .collect();
+    let tag = audit_tag(&frag);
+    let frag = frag + &axiom_audit(&tag);
 
     let file = work_dir.join("Proofs.lean");
     let content = format!(
@@ -55,26 +55,100 @@ pub fn prove_aeneas(
         ));
     }
 
-    // Gather the union of axioms reported by `#print axioms`.
+    read_audit(&stdout, &tag)
+}
+
+/// The axioms an accepted proof may rest on: Lean's own standard three. Anything
+/// else is an assumption nobody proved (`sorryAx`, an `axiom` in the fragment) or
+/// trust in compiled code (`native_decide`, `bv_decide`).
+pub const ALLOWED_AXIOMS: [&str; 3] = ["propext", "Classical.choice", "Quot.sound"];
+
+/// Lean that lists every theorem of the file it ends, with the axioms each one
+/// depends on, as `<tag> T <user-written?> <line> <name> <axioms…>`, then `<tag> END`.
+fn axiom_audit(tag: &str) -> String {
+    format!(
+        r#"
+/-! Appended by `lift prove`: every theorem above, with the axioms it depends on. -/
+run_cmd do
+  let env ← Lean.getEnv
+  for (n, c) in env.constants.map₂.toList do
+    if c matches .thmInfo _ then
+      let axs ← Lean.collectAxioms n
+      let range ← Lean.findDeclarationRanges? n
+      let named := range.isSome && !n.isInternalDetail
+      let line := (range.map (·.range.pos.line)).getD 0
+      let name := (Lean.privateToUserName? n).getD n
+      IO.println <| "\t".intercalate
+        (["{tag}", "T", toString named, toString line, toString name] ++ axs.toList.map toString)
+  IO.println "{tag}\tEND"
+"#
+    )
+}
+
+/// A marker for the audit's lines that the fragment cannot contain by accident:
+/// FNV-1a of its text, the clock and the process id.
+fn audit_tag(frag: &str) -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in frag.bytes().chain(now.to_le_bytes()).chain(std::process::id().to_le_bytes()) {
+        h = (h ^ b as u64).wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    format!("leanlift-audit-{h:016x}")
+}
+
+/// Read [`axiom_audit`]'s output. Fails closed: no end marker (the file stopped
+/// early, e.g. at `#exit`) or no theorem at all is an error, not a pass.
+fn read_audit(stdout: &str, tag: &str) -> Result<ProofReport, String> {
+    let mut named: Vec<(usize, String)> = Vec::new();
     let mut axioms: Vec<String> = Vec::new();
+    let mut rejected: Vec<String> = Vec::new();
+    let mut ended = false;
     for line in stdout.lines() {
-        if line.contains("depends on axioms") {
-            if let (Some(a), Some(b)) = (line.find('['), line.rfind(']')) {
-                for ax in line[a + 1..b].split(',') {
-                    let ax = ax.trim().to_string();
-                    if !ax.is_empty() && !axioms.contains(&ax) {
-                        axioms.push(ax);
+        // Lean may put `file:line:col: info:` in front.
+        let Some(at) = line.find(tag) else { continue };
+        let f: Vec<&str> = line[at + tag.len()..].trim_start_matches('\t').split('\t').collect();
+        match f[..] {
+            ["END"] => ended = true,
+            ["T", is_named, pos, name, ref axs @ ..] => {
+                if is_named == "true" {
+                    named.push((pos.parse().unwrap_or(0), name.to_string()));
+                }
+                for ax in axs {
+                    if !axioms.iter().any(|a| a == ax) {
+                        axioms.push(ax.to_string());
+                    }
+                    if !ALLOWED_AXIOMS.contains(ax) {
+                        rejected.push(format!("{name}: {ax}"));
                     }
                 }
             }
+            _ => return Err(format!("unreadable axiom audit line: {line}")),
         }
     }
-    // The authoritative check is `#print axioms`: a `sorry` anywhere in a
-    // theorem's proof surfaces as the `sorryAx` axiom. (A textual scan of the
-    // fragment would false-positive on the word "sorry" in comments.)
-    let sorry_free = !stdout.contains("sorryAx") && !axioms.iter().any(|a| a.contains("sorry"));
+    if !ended {
+        return Err("the axiom audit did not run: the proof file ends early".into());
+    }
+    if named.is_empty() {
+        return Err("the proof fragment states no theorem".into());
+    }
+    named.sort();
+    axioms.sort();
+    rejected.sort();
+    let theorems = named
+        .into_iter()
+        .map(|(_, n)| n.strip_prefix("kernel.").map(str::to_string).unwrap_or(n))
+        .collect();
+    let sorry_free = !axioms.iter().any(|a| a == "sorryAx");
+    Ok(ProofReport { theorems, axioms, rejected, sorry_free })
+}
 
-    Ok(ProofReport { theorems, axioms, sorry_free })
+impl ProofReport {
+    /// L3: every theorem closed, on [`ALLOWED_AXIOMS`] alone.
+    pub fn proved(&self) -> bool {
+        self.sorry_free && self.rejected.is_empty()
+    }
 }
 
 /// Optional independent re-certification of an emitted proof through the shared le-harnais Lean
@@ -134,17 +208,45 @@ pub fn write_recipe(
     }
     s.push_str(&format!(
         "\n## 4. Certificate\n\n- level: **{}**\n- sorry-free: **{}**\n- axioms: `{}`\n",
-        if rep.sorry_free { "L3 proved" } else { "L3 FAILED" },
+        if rep.proved() { "L3 proved" } else { "L3 FAILED" },
         rep.sorry_free,
         rep.axioms.join(", ")
     ));
-    s.push_str("\n`Classical.choice/propext/Quot.sound` are Lean's standard logical axioms; the absence of `sorryAx` means the kernel checked every step.\n");
+    s.push_str("\n`Classical.choice/propext/Quot.sound` are Lean's standard logical axioms; nothing else is accepted, so the kernel checked every step.\n");
     std::fs::write(path, s)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn audit_accepts_the_standard_axioms_only() {
+        let t = "leanlift-audit-0";
+        let run = |body: &str| read_audit(&body.replace('@', t).replace('|', "\t"), t);
+
+        let ok = run("noise\nP.lean:9:0: info: @|T|true|7|kernel.b|propext|Quot.sound\n@|T|true|3|kernel.a\n@|T|false|0|kernel.a.match_1|Classical.choice\n@|END\n").unwrap();
+        assert!(ok.proved());
+        assert_eq!(ok.theorems, ["a", "b"]); // source order, helpers left out
+        assert_eq!(ok.axioms, ["Classical.choice", "Quot.sound", "propext"]);
+
+        let sorry = run("@|T|true|3|kernel.a|sorryAx\n@|END\n").unwrap();
+        assert!(!sorry.proved() && !sorry.sorry_free);
+        let axiom = run("@|T|true|3|kernel.a|kernel.bad\n@|END\n").unwrap();
+        assert!(!axiom.proved() && axiom.sorry_free);
+        assert_eq!(axiom.rejected, ["kernel.a: kernel.bad"]);
+        // A helper that cheats counts too, though it is not listed.
+        assert!(!run("@|T|true|3|kernel.a\n@|T|false|0|kernel.h|sorryAx\n@|END\n").unwrap().proved());
+    }
+
+    #[test]
+    fn audit_fails_closed() {
+        let t = "leanlift-audit-0";
+        assert!(read_audit("", t).is_err()); // `#exit` before the audit
+        assert!(read_audit("leanlift-audit-0\tT\ttrue\t3\tkernel.a\n", t).is_err()); // cut short
+        assert!(read_audit("leanlift-audit-0\tEND\n", t).is_err()); // nothing proved
+        assert!(read_audit("'a' depends on axioms: [propext]\n", t).is_err()); // the fragment's own print
+    }
 
     #[test]
     fn parses_complete_from_lh_envelope() {

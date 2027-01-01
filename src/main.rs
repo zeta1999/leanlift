@@ -244,10 +244,15 @@ fn prove_cmd(a: Vec<String>) {
     println!();
     println!("  leanlift certificate — fn `{}`", ex.fn_name);
     println!("  ────────────────────────────────────────────────");
-    if rep.sorry_free {
+    if rep.proved() {
         println!("  level: L3 proved  (Lean theorems closed, sorry-free)");
+    } else if rep.sorry_free {
+        println!("  level: L2  —  proof present but rests on an axiom that is not Lean's own");
     } else {
         println!("  level: L2  —  proof present but NOT sorry-free");
+    }
+    for r in &rep.rejected {
+        println!("    ✗ {r}");
     }
     println!();
     println!("  obligations ({}):", rep.theorems.len());
@@ -289,17 +294,18 @@ fn prove_cmd(a: Vec<String>) {
     let _ = std::fs::write(
         &out,
         format!(
-            "{{\n  \"fn\": \"{}\",\n  \"level\": \"{}\",\n  \"sorry_free\": {},\n  \"lh_complete\": {},\n  \"theorems\": [{}],\n  \"axioms\": [{}]\n}}\n",
+            "{{\n  \"fn\": \"{}\",\n  \"level\": \"{}\",\n  \"sorry_free\": {},\n  \"rejected_axioms\": [{}],\n  \"lh_complete\": {},\n  \"theorems\": [{}],\n  \"axioms\": [{}]\n}}\n",
             ex.fn_name,
-            if rep.sorry_free { "L3_proved" } else { "L2_unverified" },
+            if rep.proved() { "L3_proved" } else { "L2_unverified" },
             rep.sorry_free,
+            rep.rejected.iter().map(|x| format!("\"{x}\"")).collect::<Vec<_>>().join(", "),
             lh_field,
             rep.theorems.iter().map(|t| format!("\"{t}\"")).collect::<Vec<_>>().join(", "),
             rep.axioms.iter().map(|x| format!("\"{x}\"")).collect::<Vec<_>>().join(", "),
         ),
     );
     eprintln!("  proof.json -> {}", out.display());
-    exit(if rep.sorry_free { 0 } else { 1 });
+    exit(if rep.proved() { 0 } else { 1 });
 }
 
 /// Slice `fn <name>( … )` from Rust source: from the signature line down to the

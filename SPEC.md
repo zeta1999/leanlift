@@ -194,9 +194,9 @@ The tool reports a **level**, never a bare boolean:
 | level | meaning |
 |---|---|
 | **L0 typechecks** | candidate Lean compiles against the model library |
-| **L1 conformant/N** | bit-exact (or in-tolerance) vs source on **N** vectors, divergences only in declared semantic classes |
+| **L1 conformant/N** | bit-exact (or in-tolerance) vs source on **N** vectors, divergences only in declared semantic classes; the profile's postcondition, if any, holds on every result |
 | **L2 bounded-proved** | a model checker (CBMC for C/C++, …) confirms a property ∀ over a bounded domain |
-| **L3 proved** | a Lean `theorem` (the `ensures`) is closed (by `decide`/`scalar_tac`/agent), no `sorry` |
+| **L3 proved** | a Lean `theorem` (the `ensures`) is closed (by `decide`/`scalar_tac`/agent), no `sorry`, no axiom beyond `propext`, `Classical.choice`, `Quot.sound` |
 
 `report.json` carries: level, vector count + seed, coverage (which branches/edge
 classes hit), the **divergence table** (e.g. "40/450 vectors: source wraps, Lean
