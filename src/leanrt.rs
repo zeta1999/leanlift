@@ -105,6 +105,60 @@ pub fn run(
     Err(LeanError(last_diag))
 }
 
+/// How a run with a time limit ended.
+pub enum Limited {
+    Answers(HashMap<String, String>),
+    /// Lean did not accept the file.
+    Refused,
+    /// It was accepted, then crashed or passed the limit.
+    Died,
+}
+
+/// [`run`] for a candidate that may never finish (support library only).
+pub fn run_limited(
+    cand: &Candidate,
+    vectors: &[Vector],
+    work_dir: &std::path::Path,
+    limit: std::time::Duration,
+) -> Result<Limited, String> {
+    let LeanEnv::Support(lean_path) = &cand.env else {
+        return Err("only models on the support library can be run with a limit".into());
+    };
+    let (vec_file, out_file) = (work_dir.join("vectors.txt"), work_dir.join("out.txt"));
+    let list: String = vectors.iter().map(|v| v.key() + "\n").collect();
+    std::fs::write(&vec_file, list).map_err(|e| format!("cannot write vectors: {e}"))?;
+    let out = std::fs::File::create(&out_file).map_err(|e| format!("cannot write output: {e}"))?;
+    let mut child = Command::new("lean")
+        .arg("--run")
+        .arg(&cand.runner)
+        .env("LEAN_PATH", lean_path)
+        .env("LEANLIFT_VECTORS", &vec_file)
+        .stdout(out)
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|e| format!("failed to invoke lean: {e}"))?;
+    let start = std::time::Instant::now();
+    let status = loop {
+        match child.try_wait().map_err(|e| format!("failed to wait for lean: {e}"))? {
+            Some(status) => break Some(status),
+            None if start.elapsed() > limit => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break None;
+            }
+            None => std::thread::sleep(std::time::Duration::from_millis(20)),
+        }
+    };
+    let printed = std::fs::read_to_string(&out_file).unwrap_or_default();
+    let answers = collect_outputs(&printed);
+    Ok(match status {
+        Some(s) if s.success() => Limited::Answers(answers),
+        // Lean reports what it refuses on stdout, before running anything.
+        Some(_) if answers.is_empty() && printed.contains(": error") => Limited::Refused,
+        _ => Limited::Died,
+    })
+}
+
 /// Parse `args => RESULT` lines from a runner's stdout into an input→result map.
 fn collect_outputs(stdout: &str) -> HashMap<String, String> {
     stdout

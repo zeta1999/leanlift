@@ -414,6 +414,13 @@ pub struct Line {
     pub class: Class,
 }
 
+/// The two ways a vector can fail.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Failure {
+    Mismatch,
+    Postcondition,
+}
+
 /// Where the source wraps on unsigned overflow, which is what makes a model's
 /// OVERFLOW there a declared divergence and not a bug.
 #[derive(Clone, Debug, PartialEq)]
@@ -472,17 +479,30 @@ impl Comparison {
         self.profile.postcondition_desc()?;
         let mut held = 0;
         let mut total = 0;
-        for l in &self.lines {
-            if let Ok(r) = l.cpp.parse::<u64>() {
-                if let Some(ok) = self.profile.postcondition(&l.vector.args, r) {
-                    total += 1;
-                    if ok {
-                        held += 1;
-                    }
-                }
-            }
+        for ok in self.lines.iter().filter_map(|l| self.line_postcondition(l)) {
+            total += 1;
+            held += ok as usize;
         }
         Some((held, total))
+    }
+
+    fn line_postcondition(&self, l: &Line) -> Option<bool> {
+        self.profile.postcondition(&l.vector.args, l.cpp.parse().ok()?)
+    }
+
+    /// Does the run fail on this line, the way the whole run fails: a mismatch, or,
+    /// when there is none, an answer that breaks the postcondition.
+    pub fn fails(&self, l: &Line, how: Failure) -> bool {
+        match how {
+            Failure::Mismatch => l.class == Class::Mismatch,
+            Failure::Postcondition => self.line_postcondition(l) == Some(false),
+        }
+    }
+
+    pub fn failure(&self) -> Option<Failure> {
+        [Failure::Mismatch, Failure::Postcondition]
+            .into_iter()
+            .find(|&how| self.lines.iter().any(|l| self.fails(l, how)))
     }
 }
 

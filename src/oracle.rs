@@ -56,6 +56,31 @@ pub fn run(
     Ok(Answers { values, wraps })
 }
 
+/// Ask the source again: the program [`run`] built for it in `work_dir`, on other
+/// vectors. Solidity has no such program and is run afresh.
+pub fn again(
+    lang: Lang,
+    source: &Path,
+    symbol: &str,
+    sig: &Signature,
+    before: &Answers,
+    vectors: &[Vector],
+    work_dir: &Path,
+) -> Result<Answers, String> {
+    let vec_file = write_vectors(vectors, work_dir)?;
+    let values = match lang {
+        Lang::Cpp => run_bin(&work_dir.join("oracle_cpp"), &vec_file)?,
+        Lang::Go => run_bin(&work_dir.join("go-oracle/oracle_go"), &vec_file)?,
+        Lang::Rust => run_bin(&work_dir.join("rust-oracle/oracle_rust"), &vec_file)?,
+        Lang::Solidity => crate::oracle_sol::run(source, symbol, sig, vectors, work_dir)?,
+    };
+    let wraps = match &before.wraps {
+        Wraps::Reported(_) => Wraps::Reported(read_wraps(&work_dir.join("oracle_wraps"), &vec_file)?),
+        other => other.clone(),
+    };
+    Ok(Answers { values, wraps })
+}
+
 /// Hold a second reference in another language against the first: same value, or
 /// the first panicked where the C++ wrapped. Returns the inputs that differ.
 pub fn disagreements(main: &Answers, mirror: &Answers, vectors: &[Vector]) -> Vec<String> {
@@ -185,7 +210,11 @@ fn cpp_wraps(
     if !st.status.success() {
         return Err("the overflow check did not link".into());
     }
-    let flags = run_bin(&bin, vec_file)?;
+    read_wraps(&bin, vec_file)
+}
+
+fn read_wraps(bin: &Path, vec_file: &Path) -> Result<HashSet<String>, String> {
+    let flags = run_bin(bin, vec_file)?;
     Ok(flags.into_iter().filter(|(_, v)| v == "1").map(|(k, _)| k).collect())
 }
 

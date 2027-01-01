@@ -12,6 +12,7 @@ target/
 # Engine output
 /report.json
 /proof.json
+/mutants.json
 /*.recipe.md
 /model-report.json
 /fpga-report.json

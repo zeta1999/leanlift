@@ -68,11 +68,12 @@ Other projects that bring code into Lean, to study and compare with leanlift.
 - [x] `verify`: a failed postcondition makes the verdict fail.
 - [x] `prove`: list the axioms of every theorem and allow only propext,
   Classical.choice and Quot.sound.
-- [ ] `lift mutants <example>`: plant small errors and report how many are caught.
+- [x] `lift mutants <example>`: plant small errors and report how many are caught.
+  Hand-written models only; the extracted `rust-*` models are not scored yet.
 - [x] Declared input range per example, edges first, recorded in report.json.
   `quant.cpp` loops forever for n >= 2^63, so its range ends there.
-- [ ] Shrink mismatches by rerunning both sides; `minimal_counterexample` still
-  orders floats by their bit patterns.
+- [x] Shrink mismatches by rerunning both sides, for the report and for the repair
+  loop.
 - [ ] Evaluate the Lean postcondition on the source's answer.
 - [x] `rust-*`: run the Rust as the oracle, not only the C++ mirror.
 

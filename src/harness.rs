@@ -11,8 +11,10 @@
 //! reproduced run does not re-query (and does not re-bill) the model.
 
 use crate::compare::{self, Class, Profile};
+use crate::domain::{self, Domain};
 use crate::lang::Lang;
 use crate::leanrt::{self, Candidate, LeanEnv};
+use crate::shrink::{Sides, Smallest};
 use crate::sig::Signature;
 use crate::vectors::Vector;
 use std::collections::hash_map::DefaultHasher;
@@ -116,7 +118,11 @@ pub fn run_llm(
                     return Ok(LlmOutcome { candidate, iters: iter, conformant: true });
                 }
                 // Difftest failure → repair with the minimal counterexample.
-                let ce = minimal_counterexample(&cmp);
+                let sides = Sides { lang, source, fn_name, sig, profile, float, answers, candidate: &candidate, work_dir };
+                let ce = match sides.smallest(&cmp) {
+                    Some(s) => counterexample(&s, profile, sig),
+                    None => "A divergence was detected but could not be isolated.".into(),
+                };
                 eprintln!("  harness: iter {iter} — {} mismatch(es); repairing with counterexample",
                     cmp.count(Class::Mismatch));
                 if iter == max_iters {
@@ -203,27 +209,26 @@ fn repair_prompt(
     )
 }
 
-/// The shrunk minimal counterexample fed back to the model (SPEC §8).
-fn minimal_counterexample(cmp: &compare::Comparison) -> String {
-    // "Minimal" here = the mismatch with the smallest argument magnitudes, so the
-    // model sees the simplest failing case rather than a giant random one.
-    let worst = cmp
-        .lines
-        .iter()
-        .filter(|l| l.class == Class::Mismatch)
-        .min_by_key(|l| l.vector.args.iter().map(|&a| a as u128).sum::<u128>());
-    match worst {
-        Some(l) => format!(
-            "On input ({}), the C++ reference returns {} but your model returns {}. \
-            They must agree exactly — integer results match, and float results are compared \
-            as IEEE-754 bit patterns (the token NAN is the canonical NaN; OVERFLOW the checked \
-            integer failure). Re-derive the arithmetic op-for-op.",
-            l.vector.args.iter().map(u64::to_string).collect::<Vec<_>>().join(", "),
-            l.cpp,
-            l.lean
-        ),
-        None => "A divergence was detected but could not be isolated.".into(),
-    }
+/// The smallest failing input, fed back to the model (SPEC §8).
+fn counterexample(s: &Smallest, profile: Profile, sig: &Signature) -> String {
+    let input = s.vector.args.iter().map(u64::to_string).collect::<Vec<_>>().join(", ");
+    let read = if sig.is_float() {
+        format!(
+            " As numbers: {}; the reference returns {}, yours {}.",
+            domain::readable(&Domain::of(profile), &s.vector, &sig.args),
+            domain::readable_result(&s.source, sig.ret),
+            domain::readable_result(&s.lean, sig.ret),
+        )
+    } else {
+        String::new()
+    };
+    format!(
+        "On input ({input}), the C++ reference returns {} but your model returns {}.{read} \
+        They must agree exactly — integer results match, and float results are compared \
+        as IEEE-754 bit patterns (the token NAN is the canonical NaN; OVERFLOW the checked \
+        integer failure). Re-derive the arithmetic op-for-op.",
+        s.source, s.lean
+    )
 }
 
 fn lean_error_excerpt(err: &str) -> String {
@@ -719,6 +724,22 @@ fn cache_dir() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // The model is shown the input both as the runner's tokens and as numbers.
+    #[test]
+    fn a_float_counterexample_can_be_read() {
+        let f64 = crate::sig::Ty::Float(crate::sig::FloatType::F64);
+        let sig = Signature { args: vec![f64; 2], ret: f64 };
+        let s = Smallest {
+            vector: Vector::new(vec![1.0_f64.to_bits(), 0.5_f64.to_bits()]),
+            source: 1.5_f64.to_bits().to_string(),
+            lean: "NAN".into(),
+            how: compare::Failure::Mismatch,
+            rounds: 1,
+        };
+        let text = counterexample(&s, Profile::Fadd, &sig);
+        assert!(text.contains("As numbers: a = 1.0, b = 0.5; the reference returns 1.5, yours NAN."), "{text}");
+    }
 
     // The `lh` lane's stable id is used for the cache key + run log; lock its shape.
     #[test]

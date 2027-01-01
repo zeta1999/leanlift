@@ -162,8 +162,9 @@ trait LlmHarness {
   custom harness following an extra spec (TBD — plug-in point reserved).
 - The loop is **propose → typecheck → difftest → (repair) → …**, bounded by
   `--max-iters`. Every failure is fed back *structured*: Lean type errors, the
-  **minimal counterexample** vector from the comparator (shrunk), or the open
-  proof goal. The agent never sees a bare "it failed".
+  **minimal counterexample** (shrunk by rerunning both sides on ever simpler
+  inputs inside the input range), or the open proof goal. The agent never sees a
+  bare "it failed".
 - **Determinism / audit:** every prompt, candidate, and verdict is logged;
   `temperature=0` by default; a candidate is content-addressed so a passing run
   is reproducible without re-querying the LLM.
@@ -206,7 +207,14 @@ The tool reports a **level**, never a bare boolean:
 `report.json` carries: level, vector count + seed, the input range of each argument
 with its reason (and how many vectors sit at its edges), coverage (which branches/edge
 classes hit), the **divergence table** (e.g. "40/450 vectors: source wraps, Lean
-fails — `deposit*(t-start) ≥ 2^64`"), and the content hash of the candidate.
+fails — `deposit*(t-start) ≥ 2^64`"), and the content hash of the candidate. A
+failed run also carries `smallest_failure`: the shrunk input and both answers.
+
+**How much is "N vectors" worth?** `lift mutants <example>` plants one small error at a
+time in a model that passes (an operator, a comparison, a number one off, two operands
+or parameters exchanged) and reports the share the vectors catch, with every edit that
+slipped through. Exit 1 below `--min` (default 95). A survivor is a missing vector or an
+edit that changes no answer inside the input range; the tool does not guess which.
 
 ## 11. Semantic-fidelity profiles (first-class, not an afterthought)
 

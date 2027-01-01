@@ -19,10 +19,12 @@ mod harness;
 mod lang;
 mod leanrt;
 mod models;
+mod mutants;
 mod oracle;
 mod oracle_sol;
 mod prove;
 mod report;
+mod shrink;
 mod sig;
 mod vectors;
 
@@ -48,6 +50,9 @@ fn usage() -> ! {
         \x20     (default exact; within-tolerance rounding divergences are reported, not failed).\n\
         \x20     --lane selects the C++→Lean backend for cpp-* examples: claude|skill|gemma|qwen\n\
         \x20     (env LEANLIFT_LANE; default claude). qwen needs LEANLIFT_QWEN_URL or it is skipped.\n\
+        \x20 lift mutants <example> [--lean <candidate.lean>] [--float-tol <spec>] [--min <percent>] [--out <mutants.json>]\n\
+        \x20     plant one small error at a time in the hand-written model and count how many the\n\
+        \x20     vectors catch. Exit 1 below --min (default 95).\n\
         \x20 lift prove  <example> [--out <proof.json>]\n\
         \x20     discharge the example's proof obligation on the extracted model (L3, Aeneas only).\n\
         \x20 lift model check <file> [--bound N] [--out <model-report.json>]\n\
@@ -150,6 +155,10 @@ fn main() {
         Some("verify") => {
             argv.remove(0);
             verify_cmd(parse_verify_args(argv));
+        }
+        Some("mutants") => {
+            argv.remove(0);
+            mutants_cmd(argv);
         }
         Some("prove") => {
             argv.remove(0);
@@ -324,6 +333,108 @@ fn slice_rust_fn(src: &str, name: &str) -> Option<String> {
     Some(lines[start..end].join("\n"))
 }
 
+/// The `--float-tol` comparison for `ex`, at its float width.
+fn float_compare(ex: &examples::Example, tol: Option<compare::FloatTol>) -> Option<compare::FloatCompare> {
+    // A `--float-tol` is meaningful only for a float example; reject it otherwise
+    // (fail-closed — silently ignoring it would be a confusing no-op). When set,
+    // the result patterns are decoded at the signature's float width.
+    match tol {
+        Some(tol) => {
+            if !ex.signature.is_float() {
+                eprintln!("error: --float-tol given but example `{}` is not a float kernel", ex.name);
+                exit(2);
+            }
+            Some(compare::FloatCompare { tol, width: ex.signature.float_ty().bits() })
+        }
+        None => None,
+    }
+}
+
+/// The vectors of `ex` and what its source answers on them. Exits if the source
+/// cannot be run, a vector is out of range, or a Rust example and its C++ differ.
+fn source_side(ex: &examples::Example, work: &Path) -> (domain::Inputs, oracle::Answers) {
+    // 2. deterministic vectors: the edges of the stated input range, then the
+    //    example's own.
+    let inputs = domain::inputs(ex).unwrap_or_else(|e| {
+        eprintln!("error: {e}");
+        exit(2);
+    });
+    let vecs = &inputs.vectors;
+    eprintln!("  example `{}`: {} vectors (seed {:#018x})", ex.name, vecs.len(), vectors::SEED);
+
+    // 3. source oracle (native for C++/Go/Rust, EVM for Solidity).
+    let answers = match oracle::run(ex.lang, &ex.source, ex.fn_name, &ex.signature, vecs, work) {
+        Ok(m) => m,
+        Err(e) => {
+            eprintln!("error building/running oracle: {e}");
+            exit(1);
+        }
+    };
+    // A Rust example's C++ version must give the same answers, or one is wrong.
+    if let Some(mirror) = examples::cpp_mirror(ex.name) {
+        match oracle::run(lang::Lang::Cpp, &mirror, ex.fn_name, &ex.signature, vecs, work) {
+            Ok(c) => {
+                let differ = oracle::disagreements(&answers, &c, vecs);
+                if let Some(first) = differ.first() {
+                    eprintln!("error: the Rust and {} differ on {} input(s), e.g. {first}", mirror.display(), differ.len());
+                    exit(1);
+                }
+                eprintln!("  mirror: {} gives the same answers", mirror.display());
+            }
+            // No C++ compiler: the Rust is still the reference.
+            Err(e) => eprintln!("  mirror: {} not compared ({e})", mirror.display()),
+        }
+    }
+    (inputs, answers)
+}
+
+/// `lift mutants <example>` — plant errors in the model and count those caught.
+fn mutants_cmd(mut a: Vec<String>) {
+    let mut min = 95.0;
+    if let Some(i) = a.iter().position(|s| s == "--min") {
+        min = a.get(i + 1).and_then(|s| s.parse().ok()).unwrap_or_else(|| usage());
+        a.drain(i..i + 2);
+    }
+    let named = a.iter().any(|s| s == "--out");
+    let args = parse_verify_args(a);
+    let out = if named { args.out.clone() } else { PathBuf::from("mutants.json") };
+    let ex = examples::lookup(&args.example).unwrap_or_else(|| {
+        eprintln!("unknown example `{}` (have: {})", args.example, examples::NAMES.join(", "));
+        exit(2);
+    });
+    let runner = match (&args.candidate, &ex.frontend) {
+        (Some(p), _) => p.clone(),
+        (None, frontend::Frontend::Prewritten { runner, .. }) => runner.clone(),
+        _ => {
+            eprintln!("error: `{}` has no hand-written model; give one with --lean", ex.name);
+            exit(2);
+        }
+    };
+    let work = std::env::temp_dir().join("leanlift-work");
+    let _ = std::fs::create_dir_all(&work);
+    let fail = |e: String| -> ! {
+        eprintln!("error: {e}");
+        exit(1)
+    };
+    let float = float_compare(&ex, args.float_tol);
+    ensure_support_lib(&args.lean_path).unwrap_or_else(|e| fail(e));
+    let (inputs, answers) = source_side(&ex, &work);
+
+    // A count of errors caught means nothing if the model itself fails.
+    let model = leanrt::Candidate { runner: runner.clone(), env: leanrt::LeanEnv::Support(args.lean_path.clone()) };
+    let start = std::time::Instant::now();
+    let lean = leanrt::run(&model, &inputs.vectors, &work).unwrap_or_else(|e| fail(e.0));
+    let limit = mutants::limit(start.elapsed());
+    let cmp = compare::compare(&inputs.vectors, &answers.values, &lean, ex.profile, float, &answers.wraps);
+    if !report::Verdict::assess(&cmp, vectors::SEED).accepted() {
+        fail(format!("{} itself does not pass; see `lift verify`", runner.display()));
+    }
+    let all = mutants::run(&ex, &runner, &args.lean_path, &inputs, &answers, float, limit, &work)
+        .unwrap_or_else(|e| fail(e));
+    let share = report::mutants(ex.name, &all, inputs.vectors.len(), &out);
+    exit(if share >= min { 0 } else { 1 });
+}
+
 fn verify_cmd(args: Args) {
     let ex = examples::lookup(&args.example).unwrap_or_else(|| {
         eprintln!("unknown example `{}` (have: {})", args.example, examples::NAMES.join(", "));
@@ -333,19 +444,7 @@ fn verify_cmd(args: Args) {
     let work = std::env::temp_dir().join("leanlift-work");
     let _ = std::fs::create_dir_all(&work);
 
-    // A `--float-tol` is meaningful only for a float example; reject it otherwise
-    // (fail-closed — silently ignoring it would be a confusing no-op). When set,
-    // the result patterns are decoded at the signature's float width.
-    let float = match args.float_tol {
-        Some(tol) => {
-            if !ex.signature.is_float() {
-                eprintln!("error: --float-tol given but example `{}` is not a float kernel", ex.name);
-                exit(2);
-            }
-            Some(compare::FloatCompare { tol, width: ex.signature.float_ty().bits() })
-        }
-        None => None,
-    };
+    let float = float_compare(&ex, args.float_tol);
 
     // Resolve the front-end FIRST: an unavailable optional tool must SKIP
     // before we spend a support-lib compile and an oracle build on a box that
@@ -373,38 +472,9 @@ fn verify_cmd(args: Args) {
         exit(1);
     }
 
-    // 2. deterministic vectors: the edges of the stated input range, then the
-    //    example's own.
-    let inputs = domain::inputs(&ex).unwrap_or_else(|e| {
-        eprintln!("error: {e}");
-        exit(2);
-    });
+    // 2. and 3. deterministic vectors, and the source's answers on them.
+    let (inputs, answers) = source_side(&ex, &work);
     let vecs = &inputs.vectors;
-    eprintln!("  example `{}`: {} vectors (seed {:#018x})", ex.name, vecs.len(), vectors::SEED);
-
-    // 3. source oracle (native for C++/Go/Rust, EVM for Solidity).
-    let answers = match oracle::run(ex.lang, &ex.source, ex.fn_name, &ex.signature, vecs, &work) {
-        Ok(m) => m,
-        Err(e) => {
-            eprintln!("error building/running oracle: {e}");
-            exit(1);
-        }
-    };
-    // A Rust example's C++ version must give the same answers, or one is wrong.
-    if let Some(mirror) = examples::cpp_mirror(ex.name) {
-        match oracle::run(lang::Lang::Cpp, &mirror, ex.fn_name, &ex.signature, vecs, &work) {
-            Ok(c) => {
-                let differ = oracle::disagreements(&answers, &c, vecs);
-                if let Some(first) = differ.first() {
-                    eprintln!("error: the Rust and {} differ on {} input(s), e.g. {first}", mirror.display(), differ.len());
-                    exit(1);
-                }
-                eprintln!("  mirror: {} gives the same answers", mirror.display());
-            }
-            // No C++ compiler: the Rust is still the reference.
-            Err(e) => eprintln!("  mirror: {} not compared ({e})", mirror.display()),
-        }
-    }
 
     // 4. Obtain the candidate via the front-end (resolved above; the sound
     //    Rust path runs Charon+Aeneas here), then run it over the same
@@ -458,9 +528,16 @@ fn verify_cmd(args: Args) {
     let cmp = compare::compare(vecs, &answers.values, &lean, ex.profile, float, &answers.wraps);
     let verdict = report::Verdict::assess(&cmp, vectors::SEED);
 
-    // 6. report.
-    report::print_human(&cmp, &verdict, ex.fn_name, &inputs);
-    if let Err(e) = report::write_json(&cmp, &verdict, ex.fn_name, &inputs, &args.out) {
+    // 6. a failure, made as small as it gets.
+    let sides = shrink::Sides {
+        lang: ex.lang, source: &ex.source, fn_name: ex.fn_name, sig: &ex.signature, profile: ex.profile,
+        float, answers: &answers, candidate: &candidate, work_dir: &work,
+    };
+    let smallest = sides.smallest(&cmp);
+
+    // 7. report.
+    report::print_human(&cmp, &verdict, ex.fn_name, &inputs, smallest.as_ref(), &ex.signature);
+    if let Err(e) = report::write_json(&cmp, &verdict, ex.fn_name, &inputs, smallest.as_ref(), &args.out) {
         eprintln!("warning: could not write {}: {e}", args.out.display());
     } else {
         eprintln!("  report.json -> {}", args.out.display());

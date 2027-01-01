@@ -6,8 +6,11 @@
 //!                      postcondition (if it has one) holds on every result
 //!   (L2 bounded-proved / L3 proved are later milestones.)
 
-use crate::compare::{Class, Comparison};
-use crate::domain::{Inputs, Range};
+use crate::compare::{Class, Comparison, Failure};
+use crate::domain::{readable, readable_result, Inputs, Range};
+use crate::mutants::{Fate, Mutant};
+use crate::shrink::Smallest;
+use crate::sig::Signature;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Level {
@@ -63,7 +66,14 @@ impl Verdict {
 }
 
 /// Render the human-facing report to stdout.
-pub fn print_human(cmp: &Comparison, v: &Verdict, fn_name: &str, inputs: &Inputs) {
+pub fn print_human(
+    cmp: &Comparison,
+    v: &Verdict,
+    fn_name: &str,
+    inputs: &Inputs,
+    smallest: Option<&Smallest>,
+    sig: &Signature,
+) {
     let conform = cmp.count(Class::Conform);
     let declared = cmp.count(Class::DeclaredOverflow);
     let tolerance = cmp.count(Class::ToleranceDivergence);
@@ -118,6 +128,17 @@ pub fn print_human(cmp: &Comparison, v: &Verdict, fn_name: &str, inputs: &Inputs
         println!("    src : {} => {}  (silently wrapped)", l.vector.key(), l.cpp);
     }
 
+    if let Some(s) = smallest {
+        let show = |t: &str| readable_result(t, sig.ret);
+        println!();
+        println!("  smallest failing input found ({} round(s) of shrinking):", s.rounds);
+        println!("    {}", readable(&inputs.domain, &s.vector, &sig.args));
+        match s.how {
+            Failure::Mismatch => println!("    source: {}   lean: {}", show(&s.source), show(&s.lean)),
+            Failure::Postcondition => println!("    both answer {}, which breaks the postcondition", show(&s.source)),
+        }
+    }
+
     if mismatch > 0 {
         println!();
         println!("  UNEXPLAINED MISMATCHES (conformance failures):");
@@ -157,6 +178,7 @@ pub fn write_json(
     v: &Verdict,
     fn_name: &str,
     inputs: &Inputs,
+    smallest: Option<&Smallest>,
     path: &std::path::Path,
 ) -> std::io::Result<()> {
     use std::fmt::Write as _;
@@ -197,6 +219,18 @@ pub fn write_json(
     writeln!(s, "    \"mismatch\": {}", cmp.count(Class::Mismatch)).unwrap();
     writeln!(s, "  }},").unwrap();
 
+    if let Some(m) = smallest {
+        let how = match m.how {
+            Failure::Mismatch => "mismatch",
+            Failure::Postcondition => "postcondition",
+        };
+        writeln!(
+            s,
+            "  \"smallest_failure\": {{ \"input\": {}, \"cpp\": {}, \"lean\": {}, \"how\": {} }},",
+            jstr(&m.vector.key()), jval(&m.source), jval(&m.lean), jstr(how)
+        )
+        .unwrap();
+    }
     writeln!(s, "  \"coverage\": {{").unwrap();
     let labels = cmp.profile.branch_labels();
     for (i, b) in labels.iter().enumerate() {
@@ -230,6 +264,51 @@ pub fn write_json(
     writeln!(s, "}}").unwrap();
 
     std::fs::write(path, s)
+}
+
+/// Report `lift mutants` and write its JSON. Returns the share caught, in percent.
+pub fn mutants(example: &str, all: &[(Mutant, Fate)], vectors: usize, path: &std::path::Path) -> f64 {
+    let count = |f: Fate| all.iter().filter(|(_, g)| *g == f).count();
+    let (died, slipped) = (count(Fate::Died), count(Fate::Slipped));
+    let caught = count(Fate::Caught) + died;
+    let share = if caught + slipped == 0 { 0.0 } else { 100.0 * caught as f64 / (caught + slipped) as f64 };
+    println!();
+    println!("  leanlift mutants — `{example}`");
+    println!("  ────────────────────────────────────────────────");
+    println!("  planted : {} one-edit errors, {} of them not valid Lean", all.len(), count(Fate::NotLean));
+    println!("  caught  : {caught} of {} ({share:.1}%) by {vectors} vectors", caught + slipped);
+    if died > 0 {
+        println!("            {died} of those crashed or ran past the time limit");
+    }
+    if slipped > 0 {
+        println!();
+        println!("  slipped through: a missing vector, or an edit that changes no answer in range");
+        for (m, _) in all.iter().filter(|(_, f)| *f == Fate::Slipped) {
+            println!("    line {}: {}", m.line, m.edit);
+        }
+    }
+    println!();
+    let rows: Vec<String> = all
+        .iter()
+        .map(|(m, f)| {
+            let fate = match f {
+                Fate::Caught => "caught",
+                Fate::Died => "died",
+                Fate::Slipped => "slipped",
+                Fate::NotLean => "not_lean",
+            };
+            format!("    {{ \"line\": {}, \"edit\": {}, \"fate\": \"{fate}\" }}", m.line, jstr(&m.edit.replace('\n', " ")))
+        })
+        .collect();
+    let json = format!(
+        "{{\n  \"example\": {},\n  \"vectors\": {vectors},\n  \"caught\": {caught},\n  \"slipped\": {slipped},\n  \"not_lean\": {},\n  \"mutants\": [\n{}\n  ]\n}}\n",
+        jstr(example), count(Fate::NotLean), rows.join(",\n")
+    );
+    match std::fs::write(path, json) {
+        Ok(()) => eprintln!("  mutants.json -> {}", path.display()),
+        Err(e) => eprintln!("warning: could not write {}: {e}", path.display()),
+    }
+    share
 }
 
 #[cfg(test)]

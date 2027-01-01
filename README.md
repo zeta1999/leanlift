@@ -112,6 +112,7 @@ cargo build --release
 ./target/release/lift verify avg               # integer: the midpoint-overflow bug
 ./target/release/lift verify opt-gss           # float: golden-section, bit-exact
 ./target/release/lift verify cpp-opt-gss --lane gemma   # LLM translates it (local model)
+./target/release/lift mutants streamed         # plant small errors in the model: do the vectors catch them?
 ./target/release/lift prove  rust-isqrt        # L3: r·r ≤ n < (r+1)², sorry-free
 ./tests/run.sh                                 # positive + negative + sound suite
 
@@ -274,6 +275,8 @@ src/
   harness.rs    the LLM front-end: 4 lanes + propose→difftest→repair loop
   frontend.rs   how a candidate is obtained (prewritten / Charon+Aeneas / LLM / cpp2rust)
   domain.rs     the input range each example is claimed for; its edges are tried first
+  shrink.rs     a failing input made small, by rerunning both sides
+  mutants.rs    lift mutants: one small error at a time, and how many the vectors catch
   compare.rs    bit-exact comparator + divergence classifier + postconditions
   prove.rs      L3: assemble model + theorems, certify sorry-free
   models/       the behavioural-model axis (lift model)

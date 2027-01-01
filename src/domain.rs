@@ -205,10 +205,26 @@ fn edges(range: Range, ty: Ty) -> Vec<u64> {
 }
 
 /// The float a bit pattern stands for. A pattern too wide for `f32` is NaN.
-fn value(bits: u64, ty: Ty) -> f64 {
+pub fn value(bits: u64, ty: Ty) -> f64 {
     match ty.float() {
         Some(FloatType::F32) => u32::try_from(bits).map_or(f64::NAN, |b| f32::from_bits(b) as f64),
         _ => f64::from_bits(bits),
+    }
+}
+
+/// An input as a person writes it: `deposit = 5, start = 0`, floats as numbers.
+pub fn readable(domain: &Domain, v: &Vector, tys: &[Ty]) -> String {
+    let show = |bits, ty: Ty| if ty.is_float() { format!("{:?}", value(bits, ty)) } else { bits.to_string() };
+    let parts: Vec<String> =
+        domain.args.iter().zip(&v.args).zip(tys).map(|((a, &b), &t)| format!("{} = {}", a.name, show(b, t))).collect();
+    parts.join(", ")
+}
+
+/// A result token (decimal, bit pattern, `OVERFLOW`, `NAN`) as a person writes it.
+pub fn readable_result(token: &str, ty: Ty) -> String {
+    match token.parse() {
+        Ok(bits) if ty.is_float() => format!("{:?}", value(bits, ty)),
+        _ => token.to_string(),
     }
 }
 

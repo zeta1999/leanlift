@@ -183,6 +183,44 @@ for pair in "streamed:$TMP/BadStreamed.lean" "avg:$TMP/BadAvg.lean" "streamed:$T
   fi
 done
 
+# A mismatch is reported small: both sides are rerun on ever simpler inputs. For the
+# eager model the least deposit with 3 * deposit >= 2^64, and no time above 3.
+if grep -q '"input": "6148914691236517206 0 1 3"' "$TMP/bad_streamed.json"; then
+  pass "eager streamed shrunk to start 0, stop 1, t 3"
+else
+  bad "eager streamed was not shrunk as far as before"; grep smallest "$TMP/bad_streamed.json"
+fi
+if grep -q '"input": "1 1"' "$TMP/bad_avg.json"; then
+  pass "broken avg shrunk to a 1, b 1"
+else
+  bad "broken avg was not shrunk as far as before"; grep smallest "$TMP/bad_avg.json"
+fi
+
+echo "== how many planted errors the vectors catch (lift mutants) =="
+# cheb-eval has a lower bar: its eight survivors all change a term that the model
+# multiplies by 0 or a 0 that it subtracts, so no vector could tell them apart.
+for ex in "streamed 95" "avg 95" "quant 95" "fadd 95" "fadd32 95" "fdot4 95 --float-tol ulp:2" \
+          "opt-gss 95" "opt-gd 95" "opt-hj 95" "cheb-eval 85"; do
+  set -- $ex; name=$1; min=$2; shift 2
+  if "$LIFT" mutants "$name" --min "$min" "$@" --out "$TMP/mut_$name.json" >"$TMP/mut_$name.out" 2>&1; then
+    pass "$name  ($(sed -n 's/^  caught  : //p' "$TMP/mut_$name.out"))"
+  else
+    bad "$name: too many planted errors slip through"; cat "$TMP/mut_$name.out"
+  fi
+done
+# the bar is enforced, and a model that fails by itself is not scored
+if "$LIFT" mutants streamed --min 100 --out "$TMP/mut_x.json" >/dev/null 2>&1; then
+  bad "lift mutants ignored --min"
+else
+  pass "--min is enforced"
+fi
+if "$LIFT" mutants streamed --lean "$TMP/BadStreamed.lean" --out "$TMP/mut_x.json" >"$TMP/mut_x.out" 2>&1 \
+   || ! grep -q 'itself does not pass' "$TMP/mut_x.out"; then
+  bad "lift mutants scored a broken model"
+else
+  pass "a broken model is not scored"
+fi
+
 echo "== negative: what lift prove must not certify (needs lean) =="
 tests/prove_gate.sh || fail=1
 
