@@ -13,7 +13,8 @@ Other projects that bring code into Lean, to study and compare with leanlift.
   <https://github.com/google/anneal>
 - [ ] **Runtime Verification's Rust to Lean 4 pipeline**, built on Hax and
   Aeneas and used on zkEVMs. <https://lnkd.in/p/gYV8_ESU>
-- [ ] **pae-labs/Diffo**: compare its Lean bridging with leanlift's.
+- [x] **pae-labs/Diffo**: compared 2027-01-01. Same differential step; it adds
+  harness checks, shrinking and theorem tracing, and has no extraction or proofs.
   <https://github.com/pae-labs/Diffo>
 
 ### Reading
@@ -57,6 +58,22 @@ Other projects that bring code into Lean, to study and compare with leanlift.
   <https://github.com/anthropics/rattle>
 - Precision Atlas, Lean-verified precision choices for scientific kernels
   (Sharma, Raman, arXiv 2611.40410) (ranked tables 2026-12-29).
+
+## From the Diffo comparison
+
+- [x] `streamed`: the declared-overflow rule must also require `t < stop`.
+- [ ] Take the wrap inputs from the source itself (clang
+  `-fsanitize=unsigned-integer-overflow`) instead of a hand-written rule.
+- [x] `verify`: a failed postcondition makes the verdict fail.
+- [x] `prove`: list the axioms of every theorem and allow only propext,
+  Classical.choice and Quot.sound.
+- [ ] `lift mutants <example>`: plant small errors and report how many are caught.
+- [ ] Declared input range per example, edges first, recorded in report.json.
+  `quant.cpp` loops forever for n >= 2^63.
+- [ ] Shrink mismatches by rerunning both sides; `minimal_counterexample`
+  overflows on float bit patterns.
+- [ ] Evaluate the Lean postcondition on the source's answer.
+- [ ] `rust-*`: run the Rust as the oracle, not only the C++ mirror.
 
 ## Lean checkers and libraries
 
