@@ -289,6 +289,9 @@ pub fn streamed_vectors() -> Vec<Vector> {
         [0, 10, 110, 60],     // zero deposit
         [7, 0, 3, 1],         // 7*1/3 = 2
         [7, 0, 3, 2],         // 7*2/3 = 4
+        // the clamp comes before the multiply: deposit, though the product overflows
+        [1 << 63, 1, 1000, 1000],
+        [1 << 63, 1, 1000, 5000],
     ] {
         push(e);
     }

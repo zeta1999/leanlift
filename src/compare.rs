@@ -227,8 +227,10 @@ impl Profile {
     pub fn declared_divergence(self, a: &[u64]) -> bool {
         match self {
             Profile::Streamed => {
-                let (deposit, start, t) = (a[0], a[1], a[3]);
-                t > start && deposit as u128 * (t - start) as u128 >= (1u128 << 64)
+                // Only the ramp multiplies: at t >= stop the source returns
+                // `deposit`, so a model that overflows there is wrong.
+                let (deposit, start, stop, t) = (a[0], a[1], a[2], a[3]);
+                t > start && t < stop && deposit as u128 * (t - start) as u128 >= (1u128 << 64)
             }
             Profile::Avg => a[0] as u128 + a[1] as u128 >= (1u128 << 32),
             // a*b + c*d (wide) >= 2^32 covers all three overflow points, since
@@ -539,6 +541,25 @@ mod tests {
     }
     fn f32c(tol: FloatTol) -> FloatCompare {
         FloatCompare { tol, width: 32 }
+    }
+
+    fn one(profile: Profile, args: &[u64], cpp: &str, lean: &str) -> Comparison {
+        let v = Vector::new(args.to_vec());
+        let m = |r: &str| HashMap::from([(v.key(), r.to_string())]);
+        compare(&[v.clone()], &m(cpp), &m(lean), profile, None)
+    }
+
+    #[test]
+    fn streamed_overflow_is_declared_on_the_ramp_only() {
+        let d = 1u64 << 63;
+        // On the ramp the source itself wraps: declared.
+        let ramp = one(Profile::Streamed, &[d, 1, 1000, 500], "9", "OVERFLOW");
+        assert_eq!(ramp.lines[0].class, Class::DeclaredOverflow);
+        // At and after `stop` the source returns `deposit` and multiplies nothing.
+        for t in [1000, 5000] {
+            let c = one(Profile::Streamed, &[d, 1, 1000, t], &d.to_string(), "OVERFLOW");
+            assert_eq!(c.lines[0].class, Class::Mismatch, "t = {t}");
+        }
     }
 
     #[test]

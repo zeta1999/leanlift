@@ -146,7 +146,11 @@ echo "== negative: broken candidates are caught (L0, exit nonzero) =="
 sed 's/UInt.mul deposit span/UInt.mul span span/' examples/streamed/Streamed.lean > "$TMP/BadStreamed.lean"
 # avg: add -> multiply
 sed 's/UInt.add a b/UInt.mul a b/' examples/avg/Avg.lean > "$TMP/BadAvg.lean"
-for pair in "streamed:$TMP/BadStreamed.lean" "avg:$TMP/BadAvg.lean"; do
+# streamed: multiply before the clamp, so the model overflows at t >= stop, where
+# the C++ multiplies nothing. Only the ramp's own overflow is a declared one.
+sed 's/^  else if UInt.ge t stop then pure deposit$/  else if UInt.ge t stop then do { let _ ← UInt.mul deposit (← UInt.sub t start); pure deposit }/' \
+  examples/streamed/Streamed.lean > "$TMP/EagerStreamed.lean"
+for pair in "streamed:$TMP/BadStreamed.lean" "avg:$TMP/BadAvg.lean" "streamed:$TMP/EagerStreamed.lean"; do
   ex="${pair%%:*}"; cand="${pair#*:}"
   if "$LIFT" verify "$ex" --lean "$cand" --out "$TMP/bad_$ex.json" >"$TMP/bad_$ex.out" 2>&1; then
     bad "broken $ex candidate was NOT caught (exit 0)"
