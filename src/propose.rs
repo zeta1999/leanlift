@@ -135,7 +135,7 @@ fn absolute(p: &Path) -> PathBuf {
 
 /// Is `p` inside `checkout`, or inside any other copy of this repository (a second
 /// clone, a worktree, a folder that was moved after the build)?
-fn inside(p: &Path, checkout: &Path) -> bool {
+pub fn inside(p: &Path, checkout: &Path) -> bool {
     let p = absolute(p);
     let is_leanlift = |d: &Path| {
         fs::read_to_string(d.join("Cargo.toml"))

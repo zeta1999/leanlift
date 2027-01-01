@@ -1,0 +1,43 @@
+name = "midpoint"
+visibility = "public"
+repo = "github.com/zeta1999/leanlift"
+source = "one small function, the same in three languages"
+model = "Midpoint.lean"
+answer = "Midpoint.answer"
+returns = "u32"
+inputs = 20000
+proofs = "MidpointProofs.lean"
+limits = ["anything but this function: it is the smallest complete example"]
+
+[[arg]]
+name = "a"
+type = "u32"
+
+[[arg]]
+name = "b"
+type = "u32"
+
+[[impl]]
+name = "C++"
+lang = "c++"
+src = ["midpoint.hpp"]
+call = "midpoint"
+mutate = "midpoint.hpp"
+
+[[impl]]
+name = "Rust"
+lang = "rust"
+src = ["midpoint.rs"]
+call = "midpoint"
+mutate = "midpoint.rs"
+
+[[impl]]
+name = "Go"
+lang = "go"
+src = ["midpoint.go"]
+call = "Midpoint"
+
+[[claim]]
+theorem = "Midpoint.exact_middle"
+example = "Midpoint.exact_middle_holds"
+says = "The answer is the true middle, rounded down: nothing overflows, for every pair of u32"

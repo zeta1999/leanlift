@@ -390,6 +390,7 @@ fi
 
 echo "== lift propose (model-written proofs, stand-in model — docs/PROPOSE.md) =="
 bash tests/propose.sh || fail=1
+bash tests/check.sh || fail=1
 
 echo
 [ "$fail" -eq 0 ] && echo "all green" || echo "REGRESSIONS"

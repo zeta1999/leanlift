@@ -1,0 +1,46 @@
+name = "lerp"
+visibility = "public"
+repo = "github.com/zeta1999/leanlift"
+source = "a float formula: tested with floats, proved with exact numbers"
+model = "Lerp.lean"
+answer = "Lerp.answer"
+returns = "f64"
+inputs = 20000
+cases = "cases.txt"
+proofs = "LerpProofs.lean"
+limits = [
+  "that the float answer lies between the ends, or reaches b at t = 1: it need not",
+  "a build that fuses a multiply and an add (-march with FMA, or an ARM compiler's default)",
+]
+
+[[arg]]
+name = "a"
+type = "f64"
+
+[[arg]]
+name = "b"
+type = "f64"
+
+[[arg]]
+name = "t"
+type = "f64"
+min = 0
+max = 1
+
+[[impl]]
+name = "C++"
+lang = "c++"
+src = ["lerp.hpp"]
+call = "lerp"
+mutate = "lerp.hpp"
+
+[[claim]]
+theorem = "Lerp.between"
+example = "Lerp.between_holds"
+says = "For a at most b and t from 0 to 1, the point lies between a and b"
+covers = "exact arithmetic; the floats are tested, not proved"
+
+[[claim]]
+theorem = "Lerp.reaches_the_end"
+says = "At t = 1 the point is b"
+covers = "exact arithmetic only: with floats it is false for some inputs"

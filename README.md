@@ -190,6 +190,17 @@ file prints them, and accepts those three only: a `sorry`, an `axiom` of the pro
 own or `native_decide` is refused ([`tests/prove_gate.sh`](tests/prove_gate.sh)). (Float kernels stay at L1: native `Float` is `@[extern]`, opaque to the
 kernel; a certified rounding-bound track is in [`docs/float-formats.md`](docs/float-formats.md).)
 
+## Your own code: `lift check` and the `lean-check` skill
+
+`lift check <folder>` compares real C++, CUDA, Rust or Go with one Lean definition, plants
+errors to see what the inputs would miss, and lets the kernel judge theorems about that same
+definition. It answers TESTED, PROVED or NEITHER, with what is not shown. The folder can be
+anywhere; private code stays outside this checkout. See [`docs/CHECK.md`](docs/CHECK.md), and
+[`docs/EXAMPLES.md`](docs/EXAMPLES.md) for every example, its source and how far it is proved.
+
+[`skills/lean-check`](skills/lean-check/SKILL.md) is the same as instructions for a coding
+agent: give it that folder as a skill, and it checks the code it writes.
+
 ## Behavioural models (`lift model`)
 
 A **dual axis**: author one behavioural model and generate, from a single source

@@ -1,0 +1,18 @@
+{
+  "name": "days-30-360",
+  "visibility": "public",
+  "repo": "github.com/zeta1999/leanlift",
+  "fingerprint": "1e9ca77a973e26ad",
+  "verdict": "TESTED and PROVED",
+  "inputs": 20000,
+  "code": ["C++: equal on all 20000 inputs"],
+  "planted_errors": [
+    {"file": "daycount.hpp", "planted": 80, "noticed": 76, "unnoticed": ["line 16:22: `9999` for `10000` in  int y1 = start / 10000, m1 = start / 100 % 100, d1 = start % 100;", "line 17:20: `9999` for `10000` in  int y2 = end / 10000, m2 = end / 100 % 100, d2 = end % 100;", "line 19:48: `31` for `30` in  if (last_of_february(y2, m2, d2)) d2 = 30;", "line 20:14: `31` for `30` in  d1 = 30;"]}
+  ],
+  "claims": [
+    {"theorem": "Accrual.rule_same_day", "accepted": true, "says": "From a date to itself is 0 days, for every calendar date", "covers": "", "about": "Accrual.rule", "verdict": "ok", "statement": "∀ (s : Int), Accrual.IsDate s → Accrual.rule s s = 0"},
+    {"theorem": "Accrual.rule_not_negative", "accepted": true, "says": "The day count is never negative when start <= end", "covers": "", "about": "Accrual.rule", "verdict": "ok", "statement": "∀ (s e : Int), Accrual.IsDate s → Accrual.IsDate e → s ≤ e → 0 ≤ Accrual.rule s e"},
+    {"theorem": "Accrual.rule_later_end", "accepted": true, "says": "For one start, a later end never gives fewer days", "covers": "", "about": "Accrual.rule", "verdict": "ok", "statement": "∀ (s e f : Int), Accrual.IsDate e → Accrual.IsDate f → e ≤ f → Accrual.rule s e ≤ Accrual.rule s f"}
+  ],
+  "not_shown": ["that this is the rule a given contract uses: some leave out the February steps", "numbers that are not calendar dates (20230230, 0), or outside 1900 to 2199", "the accrual itself, and whether callers pass start <= end"]
+}

@@ -1,0 +1,17 @@
+{
+  "name": "midpoint",
+  "visibility": "public",
+  "repo": "github.com/zeta1999/leanlift",
+  "fingerprint": "72c1e2a56453c8ac",
+  "verdict": "TESTED and PROVED",
+  "inputs": 20000,
+  "code": ["C++: equal on all 20000 inputs", "Rust: equal on all 20000 inputs", "Go: equal on all 20000 inputs"],
+  "planted_errors": [
+    {"file": "midpoint.hpp", "planted": 6, "noticed": 5, "unnoticed": ["line 5:11: `>=` for `>` in  if (a > b) { uint32_t t = a; a = b; b = t; }"]},
+    {"file": "midpoint.rs", "planted": 6, "noticed": 5, "unnoticed": ["line 3:25: `>=` for `>` in  let (lo, hi) = if a > b { (b, a) } else { (a, b) };"]}
+  ],
+  "claims": [
+    {"theorem": "Midpoint.exact_middle", "accepted": true, "says": "The answer is the true middle, rounded down: nothing overflows, for every pair of u32", "covers": "", "about": "Midpoint.midpoint", "verdict": "ok", "statement": "∀ (a b : Int), 0 ≤ a → a < 2 ^ 32 → 0 ≤ b → b < 2 ^ 32 → Midpoint.midpoint a b = (a + b) / 2"}
+  ],
+  "not_shown": ["anything but this function: it is the smallest complete example"]
+}

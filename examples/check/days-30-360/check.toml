@@ -1,0 +1,61 @@
+name = "days-30-360"
+visibility = "public"
+repo = "github.com/zeta1999/leanlift"
+source = "a day count in C++ against its written rule (30/360 US), not against its own code"
+model = "Rule.lean"
+answer = "Accrual.answer"
+returns = "i32"
+inputs = 20000
+where = ["start <= end"]
+proofs = "RuleProofs.lean"
+limits = [
+  "that this is the rule a given contract uses: some leave out the February steps",
+  "numbers that are not calendar dates (20230230, 0), or outside 1900 to 2199",
+  "the accrual itself, and whether callers pass start <= end",
+]
+
+[[arg]]
+name = "start"
+type = "ymd"
+edges = [
+  "20230101", "20230115", "20230130", "20230131", "20230227", "20230228", "20230301", "20230329",
+  "20230330", "20230331", "20230430", "20230501", "20230630", "20230831", "20231230", "20231231",
+  "20240101", "20240130", "20240131", "20240227", "20240228", "20240229", "20240301", "20240330",
+  "20240331", "20240429", "20240430", "20241231", "20250131", "20250228", "20250301", "20250331",
+  "19000227", "19000228", "19000301", "20000228", "20000229", "20000301", "21000228", "21000301",
+  "20280228", "20280229", "20280331", "19000131", "21991230",
+]
+
+[[arg]]
+name = "end"
+type = "ymd"
+edges = [
+  "20230101", "20230115", "20230130", "20230131", "20230227", "20230228", "20230301", "20230329",
+  "20230330", "20230331", "20230430", "20230501", "20230630", "20230831", "20231230", "20231231",
+  "20240101", "20240130", "20240131", "20240227", "20240228", "20240229", "20240301", "20240330",
+  "20240331", "20240429", "20240430", "20241231", "20250131", "20250228", "20250301", "20250331",
+  "19000227", "19000228", "19000301", "20000228", "20000229", "20000301", "21000228", "21000301",
+  "20280228", "20280229", "20280331", "19000131", "21991230",
+]
+
+[[impl]]
+name = "C++"
+lang = "c++"
+src = ["daycount.hpp"]
+call = "accrual::days_30_360"
+mutate = "daycount.hpp"
+
+[[claim]]
+theorem = "Accrual.rule_same_day"
+example = "Accrual.rule_same_day_holds"
+says = "From a date to itself is 0 days, for every calendar date"
+
+[[claim]]
+theorem = "Accrual.rule_not_negative"
+example = "Accrual.rule_not_negative_holds"
+says = "The day count is never negative when start <= end"
+
+[[claim]]
+theorem = "Accrual.rule_later_end"
+example = "Accrual.rule_later_end_holds"
+says = "For one start, a later end never gives fewer days"

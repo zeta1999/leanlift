@@ -1,0 +1,18 @@
+{
+  "name": "cuda-clamp",
+  "visibility": "public",
+  "repo": "github.com/zeta1999/leanlift",
+  "fingerprint": "199ca1bd8ecee134",
+  "verdict": "TESTED and PROVED",
+  "inputs": 20000,
+  "code": ["CUDA: equal on all 20000 inputs"],
+  "planted_errors": [
+    {"file": "clamp.cu", "planted": 6, "noticed": 5, "unnoticed": ["line 6:16: `<=` for `<` in  out[i] = v < top ? v : top;"]}
+  ],
+  "claims": [
+    {"theorem": "Clamp.one_writer", "accepted": true, "says": "No two threads write the same element", "covers": "", "about": "Clamp.thread", "verdict": "ok", "statement": "∀ (x : Int → Int) (n block bias top b t c u i v w : Int), Clamp.launched n block b t → Clamp.launched n block c u → Clamp.thread x n block bias top b t = some (i, v) → Clamp.thread x n block bias top c u = some (i, w) → b = c ∧ t = u"},
+    {"theorem": "Clamp.in_bounds", "accepted": true, "says": "No thread writes outside the n elements", "covers": "", "about": "Clamp.thread", "verdict": "ok", "statement": "∀ (x : Int → Int) (n block bias top b t i v : Int), Clamp.launched n block b t → Clamp.thread x n block bias top b t = some (i, v) → 0 ≤ i ∧ i < n"},
+    {"theorem": "Clamp.all_written", "accepted": true, "says": "Every one of the n elements is written", "covers": "", "about": "Clamp.thread", "verdict": "ok", "statement": "∀ (x : Int → Int) (n block bias top i : Int), 0 < block → 0 ≤ i → i < n → ∃ b t v, Clamp.launched n block b t ∧ Clamp.thread x n block bias top b t = some (i, v)"}
+  ],
+  "not_shown": ["the card itself: the kernel is compiled as C++ and its threads run one after another", "int overflow: the inputs stay far from it"]
+}
