@@ -26,8 +26,9 @@ pass()  { printf '  \033[32mPASS\033[0m  %s\n' "$1"; }
 bad()   { printf '  \033[31mFAIL\033[0m  %s\n' "$1"; fail=1; }
 
 echo "== positive: each example verifies (L1, exit 0) =="
+# The C++ itself says where it wraps, and the written rule must agree.
 for ex in streamed avg; do
-  if "$LIFT" verify "$ex" --out "$TMP/$ex.json" >"$TMP/$ex.out" 2>&1; then
+  if "$LIFT" verify "$ex" --out "$TMP/$ex.json" >"$TMP/$ex.out" 2>&1 && grep -q '"wraps_from": "source"' "$TMP/$ex.json"; then
     pass "$ex  ($(grep -o 'L1 conformant/[0-9]*' "$TMP/$ex.out"))"
   else
     bad "$ex did not verify"; cat "$TMP/$ex.out"
@@ -67,6 +68,26 @@ if "$LIFT" verify fdot4 --out "$TMP/fdot4x.json" >"$TMP/fdot4x.out" 2>&1; then
   bad "fdot4 wrongly conformant under exact (reorder is not bit-exact)"; cat "$TMP/fdot4x.out"
 else
   pass "fdot4 teeth  (reordered reduction fails bit-exact, needs --float-tol)"
+fi
+
+# streamed: multiply before the clamp, so the model overflows at t >= stop, where
+# the C++ multiplies nothing. Only the ramp's own overflow is a declared one.
+sed 's/^  else if UInt.ge t stop then pure deposit$/  else if UInt.ge t stop then do { let _ ← UInt.mul deposit (← UInt.sub t start); pure deposit }/' \
+  examples/streamed/Streamed.lean > "$TMP/EagerStreamed.lean"
+
+echo "== the real Rust is the reference (no Aeneas needed) =="
+# The hand-written model against the compiled Rust: both fail on overflow, so
+# nothing has to be excused as a declared wrap, and the C++ mirror agrees.
+if "$LIFT" verify rust-streamed --lean examples/streamed/Streamed.lean --out "$TMP/rs.json" >"$TMP/rs.out" 2>&1 \
+   && grep -q '"declared_overflow": 0' "$TMP/rs.json" && grep -q 'gives the same answers' "$TMP/rs.out"; then
+  pass "streamed.rs vs Streamed.lean  ($(grep -o 'L1 conformant/[0-9]*' "$TMP/rs.out"), C++ mirror agrees)"
+else
+  bad "the compiled Rust and Streamed.lean disagree"; cat "$TMP/rs.out"
+fi
+if "$LIFT" verify rust-streamed --lean "$TMP/EagerStreamed.lean" --out "$TMP/rsb.json" >"$TMP/rsb.out" 2>&1; then
+  bad "the eager streamed model passed against the Rust"
+else
+  pass "eager streamed caught against the Rust ($(grep -o 'mismatch: [0-9]*' "$TMP/rsb.out" | head -1))"
 fi
 
 echo "== sound path: Rust → Aeneas extraction (if built) =="
@@ -146,10 +167,6 @@ echo "== negative: broken candidates are caught (L0, exit nonzero) =="
 sed 's/UInt.mul deposit span/UInt.mul span span/' examples/streamed/Streamed.lean > "$TMP/BadStreamed.lean"
 # avg: add -> multiply
 sed 's/UInt.add a b/UInt.mul a b/' examples/avg/Avg.lean > "$TMP/BadAvg.lean"
-# streamed: multiply before the clamp, so the model overflows at t >= stop, where
-# the C++ multiplies nothing. Only the ramp's own overflow is a declared one.
-sed 's/^  else if UInt.ge t stop then pure deposit$/  else if UInt.ge t stop then do { let _ ← UInt.mul deposit (← UInt.sub t start); pure deposit }/' \
-  examples/streamed/Streamed.lean > "$TMP/EagerStreamed.lean"
 for pair in "streamed:$TMP/BadStreamed.lean" "avg:$TMP/BadAvg.lean" "streamed:$TMP/EagerStreamed.lean"; do
   ex="${pair%%:*}"; cand="${pair#*:}"
   if "$LIFT" verify "$ex" --lean "$cand" --out "$TMP/bad_$ex.json" >"$TMP/bad_$ex.out" 2>&1; then
@@ -192,12 +209,9 @@ if "$LIFT" model check examples/models/mcl.model.toml --out "$TMP/mcl.json" >"$T
 else
   bad "mcl did not check"; cat "$TMP/mcl.out"
 fi
-python3 - <<'PY'
-src = open("examples/models/mcl.model.toml").read()
-old = 'machine = "belief"\nfrom = "Delocalized"\non   = "converged"\nto   = "Localized"'
-new = 'machine = "belief"\nfrom = "Delocalized"\non   = "converged"\nto   = "Delocalized"'
-open("/tmp/mcl-broken-test.model.toml","w").write(src.replace(old,new,1))
-PY
+# belief never relocalizes: its `converged` leads back to Delocalized.
+sed '/^machine = "belief"$/,/^$/{/^from = "Delocalized"$/,/^$/{/^on   = "converged"$/{n;s/"Localized"/"Delocalized"/;};};}' \
+  examples/models/mcl.model.toml > /tmp/mcl-broken-test.model.toml
 if "$LIFT" model check /tmp/mcl-broken-test.model.toml --out "$TMP/mclb.json" >"$TMP/mclb.out" 2>&1; then
   bad "broken mcl was NOT caught at M1 (exit 0)"
 else
@@ -272,14 +286,11 @@ else
   bad "dock-gspn did not measure"; cat "$TMP/dg.out"
 fi
 # giveup teeth: P(freed) drops to 1 - p^(K+1) = 1 - 0.5^4 = 0.9375.
-python3 - <<'PY'
-src=open("examples/models/dock-gspn.model.toml").read()
-src=src.replace('mode    = "lease"','mode    = "giveup"')
-src=src.replace('places  = ["holding", "inflight", "freed", "budget"]',
-                'places  = ["holding", "inflight", "freed", "budget", "stuck"]')
-src+='\n[[transition]]\nname="abort"\nkind="timed"\nrate="mu_l"\npre="inflight:1"\ninhibit="budget"\npost="stuck:1"\n'
-open("/tmp/dock-giveup-test.model.toml","w").write(src)
-PY
+{
+  sed -e 's/^mode    = "lease"/mode    = "giveup"/' -e '/^places  = /s/"budget"\]/"budget", "stuck"]/' \
+    examples/models/dock-gspn.model.toml
+  printf '\n[[transition]]\nname="abort"\nkind="timed"\nrate="mu_l"\npre="inflight:1"\ninhibit="budget"\npost="stuck:1"\n'
+} > /tmp/dock-giveup-test.model.toml
 gp=$("$LIFT" model prism /tmp/dock-giveup-test.model.toml --emit "$TMP/dgg" --out "$TMP/dgg.json" 2>/dev/null | grep 'P(freed)' | grep -o '[0-9]\.[0-9]*')
 if [ "$gp" = "0.937500" ]; then
   pass "dock-gspn giveup M2  (P(freed)=$gp = 1-p^(K+1), lease→giveup teeth)"

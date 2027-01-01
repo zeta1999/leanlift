@@ -585,28 +585,19 @@ done
 # ---------------------------------------------------------------------------- #
 sect "teeth — a wrong model goes RED in checker AND proof"
 # mcl: belief never relocalizes ⇒ the robot navigates while delocalized.
-if have python3; then
-  python3 - "$M/mcl.model.toml" "$TMP/mcl-bad.model.toml" <<'PY'
-import sys
-s = open(sys.argv[1]).read()
-s = s.replace('machine = "belief"\nfrom = "Delocalized"\non   = "converged"\nto   = "Localized"',
-              'machine = "belief"\nfrom = "Delocalized"\non   = "converged"\nto   = "Delocalized"')
-open(sys.argv[2], 'w').write(s)
-PY
-  if "$LIFT" model check "$TMP/mcl-bad.model.toml" --out "$TMP/r.json" >"$TMP/o" 2>&1; then
-    bad "broken mcl was NOT caught at M1"
-  else
-    pass "broken mcl caught at M1  ($(grep -o 'Navigate|Delocalized' "$TMP/o" | head -1))"
-  fi
-  if have lean; then
-    if "$LIFT" model prove "$TMP/mcl-bad.model.toml" --emit "$TMP/b.gen.lean" --out "$TMP/r.json" >"$TMP/o" 2>&1; then
-      bad "broken mcl proof did NOT fail"
-    else
-      pass "broken mcl proof fails to elaborate (M3 red)"
-    fi
-  fi
+sed '/^machine = "belief"$/,/^$/{/^from = "Delocalized"$/,/^$/{/^on   = "converged"$/{n;s/"Localized"/"Delocalized"/;};};}' \
+  "$M/mcl.model.toml" > "$TMP/mcl-bad.model.toml"
+if "$LIFT" model check "$TMP/mcl-bad.model.toml" --out "$TMP/r.json" >"$TMP/o" 2>&1; then
+  bad "broken mcl was NOT caught at M1"
 else
-  skip "mcl teeth (python3 not on PATH)"
+  pass "broken mcl caught at M1  ($(grep -o 'Navigate|Delocalized' "$TMP/o" | head -1))"
+fi
+if have lean; then
+  if "$LIFT" model prove "$TMP/mcl-bad.model.toml" --emit "$TMP/b.gen.lean" --out "$TMP/r.json" >"$TMP/o" 2>&1; then
+    bad "broken mcl proof did NOT fail"
+  else
+    pass "broken mcl proof fails to elaborate (M3 red)"
+  fi
 fi
 
 # dock: two dock tokens break mutual exclusion.
