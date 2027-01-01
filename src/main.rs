@@ -20,6 +20,7 @@ mod leanrt;
 mod models;
 mod oracle;
 mod oracle_sol;
+mod propose;
 mod prove;
 mod report;
 mod sig;
@@ -49,6 +50,8 @@ fn usage() -> ! {
         \x20     (env LEANLIFT_LANE; default claude). qwen needs LEANLIFT_QWEN_URL or it is skipped.\n\
         \x20 lift prove  <example> [--out <proof.json>]\n\
         \x20     discharge the example's proof obligation on the extracted model (L3, Aeneas only).\n\
+        \x20 lift propose [--list|--selfcheck] [--lane <name>] [--goals <goals.toml>] [--out <dir>]\n\
+        \x20     a model writes the proof, the Lean kernel decides (L3). See docs/PROPOSE.md.\n\
         \x20 lift model check <file> [--bound N] [--out <model-report.json>]\n\
         \x20     behavioural-model checker (M1); family auto-detected. See docs/PLAN-models.md.\n\
         \x20 lift fpga info <design.aria.json>\n\
@@ -153,6 +156,10 @@ fn main() {
         Some("prove") => {
             argv.remove(0);
             prove_cmd(argv);
+        }
+        Some("propose") => {
+            argv.remove(0);
+            propose::main(argv);
         }
         Some("model") => {
             argv.remove(0);

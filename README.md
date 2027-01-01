@@ -99,6 +99,10 @@ Responses are content-addressed under `.leanlift-cache/`, keyed by lane + prompt
 so reruns don't re-query. See [`SKILL.md`](./SKILL.md) for the portable skill the
 lanes follow.
 
+The same lanes can also write **proofs**: `lift propose` removes a theorem's proof, asks a
+model for a new one, and accepts it only if the Lean kernel does. Goals are labelled public or
+private, and private ones stay outside this repository. See [`docs/PROPOSE.md`](docs/PROPOSE.md).
+
 The `lh` lane is **optional** — le-harnais is a separate (closed-source) tool. leanlift has **no
 build dependency** on it: the lane is a runtime shell-out that self-skips when `lh` isn't installed,
 so a le-harnais-free checkout builds and runs identically. It's the "pluggable LLM client" mode

@@ -31,7 +31,7 @@ mod qnet;
 mod report;
 mod rt;
 mod scxml;
-mod toml;
+pub(crate) mod toml;
 mod xml;
 
 use format::Family;

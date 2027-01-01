@@ -1,0 +1,177 @@
+# The PUBLIC goals of `lift propose`: theorems this repository already proves. The
+# loop removes the proof and asks a model for a new one. docs/PROPOSE.md explains
+# the fields, the tiers, and how to keep private goals in a folder of their own.
+#
+# Everything in this file and everything it points at is published on GitHub.
+visibility = "public"
+repo = "github.com/zeta1999/leanlift"
+root = "../.."
+
+[[goal]]
+id = "absorbing"
+tier = "1"
+env = "core"
+source = "lean/LeanLift/Models/Ctmc.lean"
+theorem = "freed_absorbing"
+
+[[goal]]
+id = "fire-le"
+tier = "1"
+env = "core"
+source = "lean/LeanLift/Models/Petri.lean"
+theorem = "fire_le"
+
+[[goal]]
+id = "le-preserved"
+tier = "1"
+env = "core"
+source = "lean/LeanLift/Models/Petri.lean"
+theorem = "le_preserved"
+
+[[goal]]
+id = "progress"
+tier = "1"
+env = "core"
+source = "lean/LeanLift/Models/Ctmc.lean"
+theorem = "prog"
+
+[[goal]]
+id = "variant-decreases"
+tier = "1"
+env = "core"
+source = "lean/LeanLift/Models/Ctmc.lean"
+theorem = "decr"
+
+[[goal]]
+id = "invariant"
+tier = "2"
+env = "core"
+source = "lean/LeanLift/Models/Fsm.lean"
+theorem = "invariant_of_preserved"
+
+[[goal]]
+id = "product-step"
+tier = "2"
+env = "core"
+source = "lean/LeanLift/Models/Fsm.lean"
+theorem = "prodStep_eq_some"
+
+[[goal]]
+id = "reachable-fst"
+tier = "2"
+env = "core"
+source = "lean/LeanLift/Models/Fsm.lean"
+theorem = "reachable_fst"
+
+[[goal]]
+id = "product-invariant"
+tier = "2"
+env = "core"
+source = "lean/LeanLift/Models/Fsm.lean"
+theorem = "prod_invariant"
+
+[[goal]]
+id = "inevitable"
+tier = "3"
+env = "core"
+source = "lean/LeanLift/Models/Ctmc.lean"
+theorem = "inev_of_variant"
+
+[[goal]]
+id = "admit"
+tier = "1"
+env = "aeneas"
+source = "examples/models/BufferProofs.lean"
+theorem = "admit_le"
+crate = "examples/rust-kernels"
+entry = "admit"
+
+[[goal]]
+id = "fire-place"
+tier = "1"
+env = "aeneas"
+source = "examples/models/FireProofs.lean"
+theorem = "fire_place_le"
+crate = "examples/rust-kernels"
+entry = "fire_place"
+
+[[goal]]
+id = "fire-place-bound"
+tier = "1"
+env = "aeneas"
+source = "examples/models/FireProofs.lean"
+theorem = "fire_place_le_k"
+crate = "examples/rust-kernels"
+entry = "fire_place"
+
+[[goal]]
+id = "streamed-low"
+tier = "1"
+env = "aeneas"
+source = "examples/streamed/StreamedProofs.lean"
+theorem = "streamed_low"
+crate = "examples/rust-kernels"
+entry = "streamed"
+
+[[goal]]
+id = "streamed-high"
+tier = "1"
+env = "aeneas"
+source = "examples/streamed/StreamedProofs.lean"
+theorem = "streamed_high"
+crate = "examples/rust-kernels"
+entry = "streamed"
+
+[[goal]]
+id = "rta-monotone"
+tier = "1"
+env = "aeneas"
+source = "examples/models/RtaProofs.lean"
+theorem = "rta_term_mono_nat"
+crate = "examples/rust-kernels"
+entry = "rta_term"
+
+[[goal]]
+id = "rta-spec"
+tier = "2"
+env = "aeneas"
+source = "examples/models/RtaProofs.lean"
+theorem = "rta_term_spec"
+crate = "examples/rust-kernels"
+entry = "rta_term"
+
+[[goal]]
+id = "streamed-bounded"
+tier = "2"
+env = "aeneas"
+source = "examples/streamed/StreamedProofs.lean"
+theorem = "streamed_bounded"
+crate = "examples/rust-kernels"
+entry = "streamed"
+
+[[goal]]
+id = "streamed-monotone"
+tier = "3"
+env = "aeneas"
+source = "examples/streamed/StreamedProofs.lean"
+theorem = "streamed_mono"
+crate = "examples/rust-kernels"
+entry = "streamed"
+
+[[goal]]
+id = "isqrt"
+tier = "4"
+env = "aeneas"
+source = "examples/isqrt/IsqrtProofs.lean"
+theorem = "isqrt_correct"
+crate = "examples/rust-kernels"
+entry = "isqrt"
+
+[[goal]]
+id = "bisect"
+tier = "4"
+env = "aeneas"
+source = "examples/bisect/BisectProofs.lean"
+theorem = "bisect_correct"
+crate = "examples/rust-kernels"
+entry = "bisect_sqrt"

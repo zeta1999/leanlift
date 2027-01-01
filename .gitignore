@@ -22,3 +22,6 @@ target/
 # LLM response cache (content-addressed claude -p results)
 /.leanlift-cache
 dist/
+
+# `lift propose` results
+/propose-out

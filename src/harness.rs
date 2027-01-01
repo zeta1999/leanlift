@@ -233,7 +233,7 @@ fn lean_error_excerpt(err: &str) -> String {
 
 /// Strip terminal escape sequences (ollama's streaming TUI leaks cursor-control
 /// codes like `ESC[2D ESC[K` into stdout when not a TTY).
-fn strip_ansi(s: &str) -> String {
+pub(crate) fn strip_ansi(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut chars = s.chars().peekable();
     while let Some(c) = chars.next() {
@@ -257,7 +257,7 @@ fn strip_ansi(s: &str) -> String {
 
 /// Drop a *reasoning* model's thinking preamble: text up to a `</think>` tag or
 /// an ollama-style `…done thinking.` marker is not the answer.
-fn strip_thinking(s: &str) -> String {
+pub(crate) fn strip_thinking(s: &str) -> String {
     if let Some(i) = s.rfind("</think>") {
         return s[i + "</think>".len()..].to_string();
     }
@@ -267,17 +267,10 @@ fn strip_thinking(s: &str) -> String {
     s.to_string()
 }
 
-/// Reduce a model's reply to the bare `def` body. Robust to: terminal escape
-/// codes, a leading reasoning/thinking block, prose, multiple fenced blocks (a
-/// thinking model often quotes the *source* first), and stray imports. Strategy:
-/// strip ANSI + thinking, then pick the fenced block (or whole text) that
-/// actually contains a Lean `def`, preferring the LAST such block (the answer).
-fn extract_def(raw: &str) -> String {
-    let cleaned = strip_thinking(&strip_ansi(raw));
-
-    // Collect fenced code blocks; otherwise treat the whole text as one block.
+/// The contents of every ``` block, in order (an unclosed last one counts).
+pub(crate) fn fenced_blocks(text: &str) -> Vec<String> {
     let mut blocks: Vec<String> = Vec::new();
-    let mut rest = cleaned.as_str();
+    let mut rest = text;
     while let Some(start) = rest.find("```") {
         let after = &rest[start + 3..];
         let after = after.splitn(2, '\n').nth(1).unwrap_or(after); // drop lang tag
@@ -289,6 +282,19 @@ fn extract_def(raw: &str) -> String {
             break;
         }
     }
+    blocks
+}
+
+/// Reduce a model's reply to the bare `def` body. Robust to: terminal escape
+/// codes, a leading reasoning/thinking block, prose, multiple fenced blocks (a
+/// thinking model often quotes the *source* first), and stray imports. Strategy:
+/// strip ANSI + thinking, then pick the fenced block (or whole text) that
+/// actually contains a Lean `def`, preferring the LAST such block (the answer).
+fn extract_def(raw: &str) -> String {
+    let cleaned = strip_thinking(&strip_ansi(raw));
+
+    // Collect fenced code blocks; otherwise treat the whole text as one block.
+    let mut blocks = fenced_blocks(&cleaned);
     if blocks.is_empty() {
         blocks.push(cleaned.clone());
     }
@@ -403,6 +409,9 @@ pub enum Lane {
     /// `lh` binary is on PATH; otherwise `resolve` returns a skip, so a le-harnais-free checkout
     /// builds and runs unchanged. (This is the note's "Tool mode: pluggable LLM client".)
     Lh { model: String },
+    /// Any program that reads a prompt on stdin and prints the reply. The tests use
+    /// it for a stand-in model.
+    Cmd { argv: Vec<String> },
 }
 
 impl Lane {
@@ -445,7 +454,15 @@ impl Lane {
                         .unwrap_or_else(|| "qwen3.6:35b-a3b-bf16".into()),
                 })
             }
-            other => Err(format!("unknown lane `{other}` (have: claude, skill, gemma, qwen, lh)")),
+            "cmd" => {
+                let argv: Vec<String> =
+                    env("LEANLIFT_CMD").unwrap_or_default().split_whitespace().map(str::to_string).collect();
+                if argv.is_empty() {
+                    return Err("lane cmd: set LEANLIFT_CMD to a program that reads a prompt on stdin".into());
+                }
+                Ok(Lane::Cmd { argv })
+            }
+            other => Err(format!("unknown lane `{other}` (have: claude, skill, gemma, qwen, lh, cmd)")),
         }
     }
 
@@ -457,6 +474,7 @@ impl Lane {
             Lane::Ollama { model } => format!("ollama[{model}]"),
             Lane::OpenAiCompat { model, .. } => format!("openai[{model}]"),
             Lane::Lh { model } => format!("lh[{model}]"),
+            Lane::Cmd { argv } => format!("cmd[{}]", argv.join(" ")),
         }
     }
 }
@@ -476,8 +494,20 @@ fn lh_available() -> bool {
 /// Query the active lane for a completion, with a lane-keyed content-addressed
 /// cache. This is the one seam every backend funnels through.
 fn query(lane: &Lane, prompt: &str, work_dir: &Path) -> Result<String, String> {
-    let cache = cache_dir();
-    let _ = std::fs::create_dir_all(&cache);
+    query_in(&cache_dir(), lane, prompt, work_dir, None)
+}
+
+/// `query` with its own cache directory (`lift propose` keeps one per repeat) and,
+/// when `cwd` is given, with the model's program started there. An agent started in
+/// this checkout could read the answer.
+pub(crate) fn query_in(
+    cache: &Path,
+    lane: &Lane,
+    prompt: &str,
+    work_dir: &Path,
+    cwd: Option<&Path>,
+) -> Result<String, String> {
+    let _ = std::fs::create_dir_all(cache);
     let key = {
         let mut h = DefaultHasher::new();
         lane.id().hash(&mut h);
@@ -491,11 +521,15 @@ fn query(lane: &Lane, prompt: &str, work_dir: &Path) -> Result<String, String> {
     }
     eprintln!("  harness: {} (querying, key {key})", lane.id());
     let resp = match lane {
-        Lane::ClaudeP => run_stdin("claude", &["-p"], prompt, work_dir)?,
+        Lane::ClaudeP => run_stdin("claude", &["-p"], prompt, work_dir, cwd)?,
         Lane::Skill { runner, skill } => run_skill(runner, skill, prompt, work_dir)?,
         Lane::Ollama { model } => run_ollama(model, prompt)?,
         Lane::OpenAiCompat { url, model, key } => run_openai(url, model, key.as_deref(), prompt)?,
-        Lane::Lh { model } => run_lh(model, prompt, work_dir)?,
+        Lane::Lh { model } => run_lh(model, prompt, work_dir, cwd)?,
+        Lane::Cmd { argv } => {
+            let args: Vec<&str> = argv[1..].iter().map(String::as_str).collect();
+            run_stdin(&argv[0], &args, prompt, work_dir, cwd)?
+        }
     };
     let _ = std::fs::write(&hit, &resp);
     Ok(resp)
@@ -505,9 +539,10 @@ fn query(lane: &Lane, prompt: &str, work_dir: &Path) -> Result<String, String> {
 /// `lh model chat` (local model, ollama-backed by default). Returns the model's answer on stdout,
 /// which the harness treats exactly like any other lane's completion (extract the Lean, then verify
 /// with our OWN oracle — le-harnais is the proposer here, leanlift is the checker).
-fn run_lh(model: &str, prompt: &str, work_dir: &Path) -> Result<String, String> {
+fn run_lh(model: &str, prompt: &str, work_dir: &Path, cwd: Option<&Path>) -> Result<String, String> {
     let out = Command::new("lh")
         .args(["--model", model, "model", "chat", prompt])
+        .current_dir(cwd.unwrap_or(Path::new(".")))
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .output()
@@ -520,9 +555,16 @@ fn run_lh(model: &str, prompt: &str, work_dir: &Path) -> Result<String, String> 
 }
 
 /// Spawn `program args…`, write `prompt` to its stdin, return stdout.
-fn run_stdin(program: &str, args: &[&str], prompt: &str, work_dir: &Path) -> Result<String, String> {
+fn run_stdin(
+    program: &str,
+    args: &[&str],
+    prompt: &str,
+    work_dir: &Path,
+    cwd: Option<&Path>,
+) -> Result<String, String> {
     let mut child = Command::new(program)
         .args(args)
+        .current_dir(cwd.unwrap_or(Path::new(".")))
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
@@ -536,8 +578,12 @@ fn run_stdin(program: &str, args: &[&str], prompt: &str, work_dir: &Path) -> Res
         .map_err(|e| format!("failed to write prompt to {program}: {e}"))?;
     let out = child.wait_with_output().map_err(|e| format!("{program} failed: {e}"))?;
     if !out.status.success() {
-        let _ = std::fs::write(work_dir.join(format!("{program}.err")), &out.stderr);
-        return Err(format!("{program} exited with {}", out.status));
+        let name = Path::new(program).file_name().unwrap_or_default().to_string_lossy();
+        let _ = std::fs::write(work_dir.join(format!("{name}.err")), &out.stderr);
+        // Some programs explain themselves on stdout.
+        let said = String::from_utf8_lossy(&out.stdout);
+        let said = said.lines().next().unwrap_or("").to_string();
+        return Err(format!("{program} exited with {}: {said}", out.status));
     }
     Ok(String::from_utf8_lossy(&out.stdout).to_string())
 }
@@ -556,7 +602,7 @@ fn run_skill(runner: &str, skill: &Path, prompt: &str, work_dir: &Path) -> Resul
         skill.display()
     );
     let _ = std::fs::write(work_dir.join("skill-prompt.txt"), &framed);
-    run_stdin(prog, args, &framed, work_dir)
+    run_stdin(prog, args, &framed, work_dir, None)
 }
 
 /// The local `ollama` lane via its HTTP API (clean output — no streaming TUI
@@ -639,7 +685,7 @@ fn run_openai(url: &str, model: &str, key: Option<&str>, prompt: &str) -> Result
 }
 
 /// Minimal JSON string encoder (no serde): the two fields we send.
-fn json_string(s: &str) -> String {
+pub(crate) fn json_string(s: &str) -> String {
     let mut o = String::with_capacity(s.len() + 2);
     o.push('"');
     for c in s.chars() {
