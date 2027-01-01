@@ -12,6 +12,7 @@
 //! the validation path is the real one the LLM/Aeneas front-ends plug into.
 
 mod compare;
+mod domain;
 mod examples;
 mod frontend;
 mod harness;
@@ -355,7 +356,7 @@ fn verify_cmd(args: Args) {
             runner: p.clone(),
             lean_path: args.lean_path.clone(),
         },
-        None => ex.frontend,
+        None => ex.frontend.clone(),
     };
     // The cpp2rust front-end is an optional external tool: not built is a
     // clean SKIP (exit 0), same contract as an unconfigured LLM lane — CI
@@ -372,12 +373,17 @@ fn verify_cmd(args: Args) {
         exit(1);
     }
 
-    // 2. deterministic vectors.
-    let vecs = (ex.gen)();
+    // 2. deterministic vectors: the edges of the stated input range, then the
+    //    example's own.
+    let inputs = domain::inputs(&ex).unwrap_or_else(|e| {
+        eprintln!("error: {e}");
+        exit(2);
+    });
+    let vecs = &inputs.vectors;
     eprintln!("  example `{}`: {} vectors (seed {:#018x})", ex.name, vecs.len(), vectors::SEED);
 
     // 3. source oracle (native for C++/Go/Rust, EVM for Solidity).
-    let answers = match oracle::run(ex.lang, &ex.source, ex.fn_name, &ex.signature, &vecs, &work) {
+    let answers = match oracle::run(ex.lang, &ex.source, ex.fn_name, &ex.signature, vecs, &work) {
         Ok(m) => m,
         Err(e) => {
             eprintln!("error building/running oracle: {e}");
@@ -386,9 +392,9 @@ fn verify_cmd(args: Args) {
     };
     // A Rust example's C++ version must give the same answers, or one is wrong.
     if let Some(mirror) = examples::cpp_mirror(ex.name) {
-        match oracle::run(lang::Lang::Cpp, &mirror, ex.fn_name, &ex.signature, &vecs, &work) {
+        match oracle::run(lang::Lang::Cpp, &mirror, ex.fn_name, &ex.signature, vecs, &work) {
             Ok(c) => {
-                let differ = oracle::disagreements(&answers, &c, &vecs);
+                let differ = oracle::disagreements(&answers, &c, vecs);
                 if let Some(first) = differ.first() {
                     eprintln!("error: the Rust and {} differ on {} input(s), e.g. {first}", mirror.display(), differ.len());
                     exit(1);
@@ -418,7 +424,7 @@ fn verify_cmd(args: Args) {
                 }
             };
             match harness::run_llm(
-                ex.lang, &ex.source, ex.fn_name, &ex.signature, &vecs, &answers, ex.profile, float,
+                ex.lang, &ex.source, ex.fn_name, &ex.signature, vecs, &answers, ex.profile, float,
                 &args.lean_path, &work, *max_iters, &lane,
             ) {
                 Ok(o) => {
@@ -439,7 +445,7 @@ fn verify_cmd(args: Args) {
             }
         },
     };
-    let lean = match leanrt::run(&candidate, &vecs, &work) {
+    let lean = match leanrt::run(&candidate, vecs, &work) {
         Ok(m) => m,
         Err(e) => {
             eprintln!("\n  level: L0 FAILED — candidate did not typecheck/run:\n");
@@ -449,12 +455,12 @@ fn verify_cmd(args: Args) {
     };
 
     // 5. compare + classify.
-    let cmp = compare::compare(&vecs, &answers.values, &lean, ex.profile, float, &answers.wraps);
+    let cmp = compare::compare(vecs, &answers.values, &lean, ex.profile, float, &answers.wraps);
     let verdict = report::Verdict::assess(&cmp, vectors::SEED);
 
     // 6. report.
-    report::print_human(&cmp, &verdict, ex.fn_name);
-    if let Err(e) = report::write_json(&cmp, &verdict, ex.fn_name, &args.out) {
+    report::print_human(&cmp, &verdict, ex.fn_name, &inputs);
+    if let Err(e) = report::write_json(&cmp, &verdict, ex.fn_name, &inputs, &args.out) {
         eprintln!("warning: could not write {}: {e}", args.out.display());
     } else {
         eprintln!("  report.json -> {}", args.out.display());

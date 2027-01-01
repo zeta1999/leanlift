@@ -49,6 +49,13 @@ for fe in fadd fadd32 opt-gss opt-gd opt-hj cheb-eval; do
     bad "$fe did not verify"; cat "$TMP/$fe.out"
   fi
 done
+# the range an example is claimed for is stated in its report, edges tried first
+if grep -q '"range_rule": "start < stop"' "$TMP/streamed.json" && grep -q '"edge_vectors": [1-9]' "$TMP/streamed.json" \
+   && grep -q '"arg": "n", "lo": 0, "hi": 9223372036854775807, "why"' "$TMP/quant.json"; then
+  pass "input ranges reported  ($(grep -o 'range   : .*' "$TMP/streamed.out"))"
+else
+  bad "a report without its input range"; cat "$TMP/streamed.json"
+fi
 # fdot4: a reordered f32 reduction (pairwise model vs serial oracle). It is NOT
 # bit-exact, so it conforms ONLY under a --float-tol tolerance — exercising the
 # new comparator float modes (SPEC §6). Under ulp:2 it must conform with some

@@ -13,6 +13,7 @@ use crate::sig::Signature;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+#[derive(Clone)]
 pub enum Frontend {
     /// A candidate Lean runner already on disk, run with the support library.
     Prewritten { runner: PathBuf, lean_path: PathBuf },

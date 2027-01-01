@@ -1,9 +1,10 @@
 //! Deterministic differential-test vector generation (SPEC §6 `vectors/`).
 //!
 //! A "vector" is one input tuple for the kernel under test, held as `u64`s (each
-//! within its argument's width). Generation is per-example for now — the input
-//! domain and the "deliberate overflow" class depend on the function's
-//! semantics; SPEC §7's Contract IR is what eventually drives this generically.
+//! within its argument's width). These are each example's own vectors, chosen and
+//! random; the "deliberate overflow" class depends on the function's semantics.
+//! `domain.rs` states the input range, puts its edges first and refuses a vector
+//! outside it. SPEC §7's Contract IR is what eventually drives both.
 //! All generators are deterministic (fixed seed, no wall clock), so a passing
 //! run is reproducible.
 

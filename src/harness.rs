@@ -211,7 +211,7 @@ fn minimal_counterexample(cmp: &compare::Comparison) -> String {
         .lines
         .iter()
         .filter(|l| l.class == Class::Mismatch)
-        .min_by_key(|l| l.vector.args.iter().sum::<u64>());
+        .min_by_key(|l| l.vector.args.iter().map(|&a| a as u128).sum::<u128>());
     match worst {
         Some(l) => format!(
             "On input ({}), the C++ reference returns {} but your model returns {}. \

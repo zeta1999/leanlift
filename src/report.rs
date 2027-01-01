@@ -7,6 +7,7 @@
 //!   (L2 bounded-proved / L3 proved are later milestones.)
 
 use crate::compare::{Class, Comparison};
+use crate::domain::{Inputs, Range};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Level {
@@ -62,7 +63,7 @@ impl Verdict {
 }
 
 /// Render the human-facing report to stdout.
-pub fn print_human(cmp: &Comparison, v: &Verdict, fn_name: &str) {
+pub fn print_human(cmp: &Comparison, v: &Verdict, fn_name: &str, inputs: &Inputs) {
     let conform = cmp.count(Class::Conform);
     let declared = cmp.count(Class::DeclaredOverflow);
     let tolerance = cmp.count(Class::ToleranceDivergence);
@@ -81,7 +82,8 @@ pub fn print_human(cmp: &Comparison, v: &Verdict, fn_name: &str) {
         println!("  level: L0 typechecks  —  NOT conformant ({mismatch} unexplained divergence(s))");
     }
     println!();
-    println!("  vectors : {}  (seed {:#018x})", v.vectors, v.seed);
+    println!("  vectors : {}  ({} at the edges of the range, seed {:#018x})", v.vectors, inputs.edges, v.seed);
+    println!("  range   : {}", inputs.domain);
     println!("  conform : {conform}  (Lean == source, bit-exact)");
     let by = match cmp.wraps_from {
         "source" => "by its own report",
@@ -154,6 +156,7 @@ pub fn write_json(
     cmp: &Comparison,
     v: &Verdict,
     fn_name: &str,
+    inputs: &Inputs,
     path: &std::path::Path,
 ) -> std::io::Result<()> {
     use std::fmt::Write as _;
@@ -170,6 +173,22 @@ pub fn write_json(
     writeln!(s, "  \"wraps_from\": {},", jstr(cmp.wraps_from)).unwrap();
     writeln!(s, "  \"rule_errors\": {},", v.rule_errors).unwrap();
     writeln!(s, "  \"vectors\": {},", v.vectors).unwrap();
+    writeln!(s, "  \"edge_vectors\": {},", inputs.edges).unwrap();
+    let args: Vec<String> = inputs
+        .domain
+        .args
+        .iter()
+        .map(|a| {
+            let (lo, hi) = match a.range {
+                Range::Int(lo, hi) => (lo.to_string(), hi.to_string()),
+                Range::Float(lo, hi) => (format!("{lo:e}"), format!("{hi:e}")),
+            };
+            format!("    {{ \"arg\": {}, \"lo\": {lo}, \"hi\": {hi}, \"why\": {} }}", jstr(a.name), jstr(a.why))
+        })
+        .collect();
+    writeln!(s, "  \"range\": [\n{}\n  ],", args.join(",\n")).unwrap();
+    let rule = inputs.domain.rule.as_ref().map_or("null".into(), |r| jstr(r.text));
+    writeln!(s, "  \"range_rule\": {rule},").unwrap();
     writeln!(s, "  \"seed\": {},", jstr(&format!("{:#018x}", v.seed))).unwrap();
     writeln!(s, "  \"counts\": {{").unwrap();
     writeln!(s, "    \"conform\": {},", cmp.count(Class::Conform)).unwrap();

@@ -273,6 +273,7 @@ src/
                 the C++ also reports which inputs wrapped
   harness.rs    the LLM front-end: 4 lanes + propose→difftest→repair loop
   frontend.rs   how a candidate is obtained (prewritten / Charon+Aeneas / LLM / cpp2rust)
+  domain.rs     the input range each example is claimed for; its edges are tried first
   compare.rs    bit-exact comparator + divergence classifier + postconditions
   prove.rs      L3: assemble model + theorems, certify sorry-free
   models/       the behavioural-model axis (lift model)

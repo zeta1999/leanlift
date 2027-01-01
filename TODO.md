@@ -69,10 +69,10 @@ Other projects that bring code into Lean, to study and compare with leanlift.
 - [x] `prove`: list the axioms of every theorem and allow only propext,
   Classical.choice and Quot.sound.
 - [ ] `lift mutants <example>`: plant small errors and report how many are caught.
-- [ ] Declared input range per example, edges first, recorded in report.json.
-  `quant.cpp` loops forever for n >= 2^63.
-- [ ] Shrink mismatches by rerunning both sides; `minimal_counterexample`
-  overflows on float bit patterns.
+- [x] Declared input range per example, edges first, recorded in report.json.
+  `quant.cpp` loops forever for n >= 2^63, so its range ends there.
+- [ ] Shrink mismatches by rerunning both sides; `minimal_counterexample` still
+  orders floats by their bit patterns.
 - [ ] Evaluate the Lean postcondition on the source's answer.
 - [x] `rust-*`: run the Rust as the oracle, not only the C++ mirror.
 

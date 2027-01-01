@@ -140,7 +140,8 @@ Annotations do double duty: **constrain vector generation** (preconditions) and
 
 - `requires` → input-domain constraints handed to the **vector generator** (e.g.
   `assume(start < stop)` excludes ill-formed windows; the no-overflow
-  side-condition `deposit*(t-start) < 2^W` restricts the *safe* domain).
+  side-condition `deposit*(t-start) < 2^W` restricts the *safe* domain). Until
+  annotations are read, each example states its range in `src/domain.rs`.
 - `ensures` → a Lean `theorem` skeleton the proof stage (or the agent) must close.
 - `nondet` → the free, universally-quantified inputs.
 
@@ -202,7 +203,8 @@ The tool reports a **level**, never a bare boolean:
 | **L2 bounded-proved** | a model checker (CBMC for C/C++, …) confirms a property ∀ over a bounded domain |
 | **L3 proved** | a Lean `theorem` (the `ensures`) is closed (by `decide`/`scalar_tac`/agent), no `sorry`, no axiom beyond `propext`, `Classical.choice`, `Quot.sound` |
 
-`report.json` carries: level, vector count + seed, coverage (which branches/edge
+`report.json` carries: level, vector count + seed, the input range of each argument
+with its reason (and how many vectors sit at its edges), coverage (which branches/edge
 classes hit), the **divergence table** (e.g. "40/450 vectors: source wraps, Lean
 fails — `deposit*(t-start) ≥ 2^64`"), and the content hash of the candidate.
 
