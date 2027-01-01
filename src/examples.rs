@@ -62,6 +62,16 @@ fn f32s(n: usize) -> Signature {
     Signature { args: vec![Ty::Float(FloatType::F32); n], ret: Ty::Float(FloatType::F32) }
 }
 
+/// A C++ version of a Rust example that must give the same answers as the Rust.
+pub fn cpp_mirror(name: &str) -> Option<PathBuf> {
+    match name {
+        "rust-streamed" => Some("examples/streamed/streamed.cpp".into()),
+        "rust-isqrt" => Some("examples/isqrt/isqrt.cpp".into()),
+        "rust-bisect" => Some("examples/bisect/bisect.cpp".into()),
+        _ => None,
+    }
+}
+
 pub fn lookup(name: &str) -> Option<Example> {
     match name {
         "streamed" => Some(Example {
@@ -93,11 +103,12 @@ pub fn lookup(name: &str) -> Option<Example> {
             proof_frag: None,
         }),
         // Sound path: candidate Lean EXTRACTED from Rust by Charon+Aeneas,
-        // validated against the C++ reference oracle.
+        // validated against that same Rust, compiled and run. The C++ version is
+        // a second reference (`cpp_mirror`).
         "rust-streamed" => Some(Example {
             name: "rust-streamed",
-            lang: Lang::Cpp,
-            source: "examples/streamed/streamed.cpp".into(),
+            lang: Lang::Rust,
+            source: "examples/rust-kernels/src/lib.rs".into(),
             fn_name: "streamed",
             signature: u(IntType::U64, 4),
             profile: Profile::Streamed,
@@ -158,8 +169,8 @@ pub fn lookup(name: &str) -> Option<Example> {
         // First numerical kernel (a LOOP): integer square root over u32.
         "rust-isqrt" => Some(Example {
             name: "rust-isqrt",
-            lang: Lang::Cpp, // oracle = the C++ mirror
-            source: "examples/isqrt/isqrt.cpp".into(),
+            lang: Lang::Rust,
+            source: "examples/rust-kernels/src/lib.rs".into(),
             fn_name: "isqrt",
             signature: u(IntType::U32, 1),
             profile: Profile::Isqrt,
@@ -184,8 +195,8 @@ pub fn lookup(name: &str) -> Option<Example> {
         // First numerical METHOD: bisection with ε-termination.
         "rust-bisect" => Some(Example {
             name: "rust-bisect",
-            lang: Lang::Cpp,
-            source: "examples/bisect/bisect.cpp".into(),
+            lang: Lang::Rust,
+            source: "examples/rust-kernels/src/lib.rs".into(),
             fn_name: "bisect_sqrt",
             signature: u(IntType::U32, 2),
             profile: Profile::Bisect,

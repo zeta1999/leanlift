@@ -8,7 +8,7 @@
 //! in wide arithmetic. A divergence the profile does NOT explain is a real bug.
 
 use crate::vectors::Vector;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// The per-example semantic profile: branch labels (coverage) and the declared
 /// overflow predicate. This is the hand-pinned stand-in for the SPEC §11
@@ -395,8 +395,8 @@ fn float_match_generic(a_bits: u64, b_bits: u64, tol: FloatTol, width: u32) -> F
 pub enum Class {
     /// Both sides produced the same value. Full agreement.
     Conform,
-    /// Lean reported OVERFLOW, C++ wrapped, and the profile confirms a genuine
-    /// overflow — the declared `wrap` divergence class. Expected, not a bug.
+    /// Lean reported OVERFLOW and the source wrapped, by its own report or, where
+    /// it gives none, by the profile's rule — the declared `wrap` divergence class. Expected, not a bug.
     DeclaredOverflow,
     /// Float results differ in bits but agree within the declared `--float-tol`
     /// tolerance — a benign rounding divergence. Reported, counts as conformant.
@@ -414,9 +414,36 @@ pub struct Line {
     pub class: Class,
 }
 
+/// Where the source wraps on unsigned overflow, which is what makes a model's
+/// OVERFLOW there a declared divergence and not a bug.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Wraps {
+    /// The source reported these inputs itself (C++ built with clang's check).
+    Reported(HashSet<String>),
+    /// Never: overflow is a panic, which the oracle reports as `OVERFLOW` (Rust).
+    Never,
+    /// The source cannot say; the profile's written rule decides (Go, Solidity).
+    Unknown,
+}
+
+impl Wraps {
+    pub fn tag(&self) -> &'static str {
+        match self {
+            Wraps::Reported(_) => "source",
+            Wraps::Never => "never",
+            Wraps::Unknown => "rule",
+        }
+    }
+}
+
 pub struct Comparison {
     pub lines: Vec<Line>,
     pub profile: Profile,
+    /// What decided where the source wraps: [`Wraps::tag`].
+    pub wraps_from: &'static str,
+    /// Inputs where the profile's written overflow rule and the source's own report
+    /// differ: the rule is wrong, and Go and Solidity have nothing else to go by.
+    pub rule_errors: Vec<String>,
 }
 
 impl Comparison {
@@ -467,7 +494,9 @@ pub fn compare(
     lean: &HashMap<String, String>,
     profile: Profile,
     float: Option<FloatCompare>,
+    wraps: &Wraps,
 ) -> Comparison {
+    let mut rule_errors = Vec::new();
     let mut lines = Vec::with_capacity(vectors.len());
     for v in vectors {
         let key = v.key();
@@ -499,6 +528,17 @@ pub fn compare(
             continue;
         }
 
+        // Did the source wrap here? Its own report decides, when it gives one.
+        let rule = || profile.declared_divergence(&v.args);
+        let wrapped = || match wraps {
+            Wraps::Reported(w) => w.contains(&key),
+            Wraps::Never => false,
+            Wraps::Unknown => rule(),
+        };
+        if matches!(wraps, Wraps::Reported(_)) && wrapped() != rule() {
+            rule_errors.push(key.clone());
+        }
+
         let lean_fail = lean_val == "OVERFLOW";
         let oracle_fail = cpp_val == "OVERFLOW"; // e.g. a Solidity revert
         let class = if lean_fail && oracle_fail {
@@ -507,8 +547,8 @@ pub fn compare(
             Class::Conform
         } else if lean_fail {
             // Lean failed, the source produced a value → the declared `wrap`
-            // divergence (C/C++/Go/unchecked-Solidity), if the profile confirms.
-            if profile.declared_divergence(&v.args) {
+            // divergence (C/C++/Go/unchecked-Solidity), if the source did wrap.
+            if wrapped() {
                 Class::DeclaredOverflow
             } else {
                 Class::Mismatch // Lean failed inside the safe domain → model bug
@@ -529,7 +569,7 @@ pub fn compare(
             class,
         });
     }
-    Comparison { lines, profile }
+    Comparison { lines, profile, wraps_from: wraps.tag(), rule_errors }
 }
 
 #[cfg(test)]
@@ -546,7 +586,7 @@ mod tests {
     fn one(profile: Profile, args: &[u64], cpp: &str, lean: &str) -> Comparison {
         let v = Vector::new(args.to_vec());
         let m = |r: &str| HashMap::from([(v.key(), r.to_string())]);
-        compare(&[v.clone()], &m(cpp), &m(lean), profile, None)
+        compare(&[v.clone()], &m(cpp), &m(lean), profile, None, &Wraps::Unknown)
     }
 
     #[test]
@@ -560,6 +600,25 @@ mod tests {
             let c = one(Profile::Streamed, &[d, 1, 1000, t], &d.to_string(), "OVERFLOW");
             assert_eq!(c.lines[0].class, Class::Mismatch, "t = {t}");
         }
+    }
+
+    #[test]
+    fn the_source_decides_where_it_wraps() {
+        let d = 1u64 << 63;
+        let v = Vector::new(vec![d, 1, 1000, 500]); // the rule says: wraps
+        let m = |r: &str| HashMap::from([(v.key(), r.to_string())]);
+        let run = |w: Wraps| {
+            compare(&[v.clone()], &m("9"), &m("OVERFLOW"), Profile::Streamed, None, &w)
+        };
+        let yes = run(Wraps::Reported(HashSet::from([v.key()])));
+        assert!(yes.lines[0].class == Class::DeclaredOverflow && yes.rule_errors.is_empty());
+        // The source says it did not: the model is wrong, and so is the rule.
+        let no = run(Wraps::Reported(HashSet::new()));
+        assert_eq!(no.lines[0].class, Class::Mismatch);
+        assert_eq!(no.rule_errors, [v.key()]);
+        // Rust would have panicked, so a value means that nothing overflowed.
+        let rust = run(Wraps::Never);
+        assert!(rust.lines[0].class == Class::Mismatch && rust.rule_errors.is_empty());
     }
 
     #[test]
@@ -702,20 +761,20 @@ mod tests {
 
         // bit-exact ⇒ Conform
         let (v, c, l) = one_vec_maps(0, &exact, &exact);
-        let cmp = compare(&v, &c, &l, Profile::Fadd, Some(f64c(FloatTol::Ulp(2))));
+        let cmp = compare(&v, &c, &l, Profile::Fadd, Some(f64c(FloatTol::Ulp(2))), &Wraps::Unknown);
         assert_eq!(cmp.count(Class::Conform), 1);
         assert!(cmp.conformant());
 
         // within tolerance ⇒ ToleranceDivergence, still conformant
         let (v, c, l) = one_vec_maps(0, &exact, &near);
-        let cmp = compare(&v, &c, &l, Profile::Fadd, Some(f64c(FloatTol::Ulp(2))));
+        let cmp = compare(&v, &c, &l, Profile::Fadd, Some(f64c(FloatTol::Ulp(2))), &Wraps::Unknown);
         assert_eq!(cmp.count(Class::ToleranceDivergence), 1);
         assert_eq!(cmp.count(Class::Conform), 0);
         assert!(cmp.conformant(), "within-tolerance is a benign, conformant divergence");
 
         // outside tolerance ⇒ Mismatch, NOT conformant (teeth: no masking real bugs)
         let (v, c, l) = one_vec_maps(0, &exact, &far);
-        let cmp = compare(&v, &c, &l, Profile::Fadd, Some(f64c(FloatTol::Ulp(2))));
+        let cmp = compare(&v, &c, &l, Profile::Fadd, Some(f64c(FloatTol::Ulp(2))), &Wraps::Unknown);
         assert_eq!(cmp.count(Class::Mismatch), 1);
         assert!(!cmp.conformant());
     }
@@ -725,10 +784,10 @@ mod tests {
         // With `float = None`, the integer/bit-exact string path is used verbatim —
         // identical strings Conform, differing strings Mismatch.
         let (v, c, l) = one_vec_maps(5, "42", "42");
-        let cmp = compare(&v, &c, &l, Profile::Avg, None);
+        let cmp = compare(&v, &c, &l, Profile::Avg, None, &Wraps::Unknown);
         assert_eq!(cmp.count(Class::Conform), 1);
         let (v, c, l) = one_vec_maps(5, "42", "43");
-        let cmp = compare(&v, &c, &l, Profile::Avg, None);
+        let cmp = compare(&v, &c, &l, Profile::Avg, None, &Wraps::Unknown);
         assert_eq!(cmp.count(Class::Mismatch), 1);
     }
 
@@ -736,7 +795,7 @@ mod tests {
     fn compare_float_missing_or_unparseable_side_is_mismatch() {
         let exact = 1.0f64.to_bits().to_string();
         let (v, c, l) = one_vec_maps(0, &exact, "<missing>");
-        let cmp = compare(&v, &c, &l, Profile::Fadd, Some(f64c(FloatTol::Ulp(4))));
+        let cmp = compare(&v, &c, &l, Profile::Fadd, Some(f64c(FloatTol::Ulp(4))), &Wraps::Unknown);
         assert_eq!(cmp.count(Class::Mismatch), 1, "a missing side is never within tolerance");
     }
 }

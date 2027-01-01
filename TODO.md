@@ -62,8 +62,9 @@ Other projects that bring code into Lean, to study and compare with leanlift.
 ## From the Diffo comparison
 
 - [x] `streamed`: the declared-overflow rule must also require `t < stop`.
-- [ ] Take the wrap inputs from the source itself (clang
-  `-fsanitize=unsigned-integer-overflow`) instead of a hand-written rule.
+- [x] Take the wrap inputs from the source itself (clang
+  `-fsanitize=unsigned-integer-overflow`) instead of a hand-written rule. Go and
+  Solidity still use the rule.
 - [x] `verify`: a failed postcondition makes the verdict fail.
 - [x] `prove`: list the axioms of every theorem and allow only propext,
   Classical.choice and Quot.sound.
@@ -73,7 +74,7 @@ Other projects that bring code into Lean, to study and compare with leanlift.
 - [ ] Shrink mismatches by rerunning both sides; `minimal_counterexample`
   overflows on float bit patterns.
 - [ ] Evaluate the Lean postcondition on the source's answer.
-- [ ] `rust-*`: run the Rust as the oracle, not only the C++ mirror.
+- [x] `rust-*`: run the Rust as the oracle, not only the C++ mirror.
 
 ## Lean checkers and libraries
 

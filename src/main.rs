@@ -376,14 +376,29 @@ fn verify_cmd(args: Args) {
     let vecs = (ex.gen)();
     eprintln!("  example `{}`: {} vectors (seed {:#018x})", ex.name, vecs.len(), vectors::SEED);
 
-    // 3. source oracle (native for C++/Go, EVM for Solidity).
-    let cpp = match oracle::run(ex.lang, &ex.source, ex.fn_name, &ex.signature, &vecs, &work) {
+    // 3. source oracle (native for C++/Go/Rust, EVM for Solidity).
+    let answers = match oracle::run(ex.lang, &ex.source, ex.fn_name, &ex.signature, &vecs, &work) {
         Ok(m) => m,
         Err(e) => {
             eprintln!("error building/running oracle: {e}");
             exit(1);
         }
     };
+    // A Rust example's C++ version must give the same answers, or one is wrong.
+    if let Some(mirror) = examples::cpp_mirror(ex.name) {
+        match oracle::run(lang::Lang::Cpp, &mirror, ex.fn_name, &ex.signature, &vecs, &work) {
+            Ok(c) => {
+                let differ = oracle::disagreements(&answers, &c, &vecs);
+                if let Some(first) = differ.first() {
+                    eprintln!("error: the Rust and {} differ on {} input(s), e.g. {first}", mirror.display(), differ.len());
+                    exit(1);
+                }
+                eprintln!("  mirror: {} gives the same answers", mirror.display());
+            }
+            // No C++ compiler: the Rust is still the reference.
+            Err(e) => eprintln!("  mirror: {} not compared ({e})", mirror.display()),
+        }
+    }
 
     // 4. Obtain the candidate via the front-end (resolved above; the sound
     //    Rust path runs Charon+Aeneas here), then run it over the same
@@ -403,7 +418,7 @@ fn verify_cmd(args: Args) {
                 }
             };
             match harness::run_llm(
-                ex.lang, &ex.source, ex.fn_name, &ex.signature, &vecs, &cpp, ex.profile, float,
+                ex.lang, &ex.source, ex.fn_name, &ex.signature, &vecs, &answers, ex.profile, float,
                 &args.lean_path, &work, *max_iters, &lane,
             ) {
                 Ok(o) => {
@@ -434,7 +449,7 @@ fn verify_cmd(args: Args) {
     };
 
     // 5. compare + classify.
-    let cmp = compare::compare(&vecs, &cpp, &lean, ex.profile, float);
+    let cmp = compare::compare(&vecs, &answers.values, &lean, ex.profile, float, &answers.wraps);
     let verdict = report::Verdict::assess(&cmp, vectors::SEED);
 
     // 6. report.

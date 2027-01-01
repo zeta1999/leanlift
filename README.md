@@ -128,7 +128,8 @@ statically-linked cpp2rust.
 The engine compiles the Lean support libraries (`LeanLift.Checked`,
 `LeanLift.Float`) to `.olean` on first run. The **sound Rust path**
 (`rust-streamed`, `rust-isqrt`, `rust-bisect`) needs Charon + Aeneas built —
-`scripts/build_aeneas.sh`.
+`scripts/build_aeneas.sh`. Its reference is the same Rust, compiled and run; the C++
+version of each kernel is checked against it.
 
 ### The cpp2rust lane (`c2r-*`) — deterministic C++ → Lean
 
@@ -268,7 +269,8 @@ structure has both halves. See [`docs/PLAN-concurrency.md`](docs/PLAN-concurrenc
 ```
 src/
   sig.rs        machine value types (int + float) & signatures
-  oracle.rs     C++/Go oracle: compile source + a typed runner (float = bit-pattern)
+  oracle.rs     C++/Go/Rust oracle: compile source + a typed runner (float = bit-pattern);
+                the C++ also reports which inputs wrapped
   harness.rs    the LLM front-end: 4 lanes + propose→difftest→repair loop
   frontend.rs   how a candidate is obtained (prewritten / Charon+Aeneas / LLM / cpp2rust)
   compare.rs    bit-exact comparator + divergence classifier + postconditions

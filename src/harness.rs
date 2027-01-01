@@ -16,7 +16,6 @@ use crate::leanrt::{self, Candidate, LeanEnv};
 use crate::sig::Signature;
 use crate::vectors::Vector;
 use std::collections::hash_map::DefaultHasher;
-use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -73,7 +72,7 @@ pub fn run_llm(
     fn_name: &str,
     sig: &Signature,
     vectors: &[Vector],
-    cpp: &HashMap<String, String>,
+    answers: &crate::oracle::Answers,
     profile: Profile,
     float: Option<compare::FloatCompare>,
     lean_lib: &Path,
@@ -111,7 +110,7 @@ pub fn run_llm(
                 last_candidate = None;
             }
             Ok(lean_map) => {
-                let cmp = compare::compare(vectors, cpp, &lean_map, profile, float);
+                let cmp = compare::compare(vectors, &answers.values, &lean_map, profile, float, &answers.wraps);
                 if cmp.conformant() {
                     eprintln!("  harness: iter {iter} — conformant ✔");
                     return Ok(LlmOutcome { candidate, iters: iter, conformant: true });

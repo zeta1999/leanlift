@@ -56,6 +56,16 @@ impl IntType {
         }
     }
 
+    /// The Rust fixed-width type name.
+    pub fn rust_name(self) -> &'static str {
+        match self {
+            IntType::U8 => "u8",
+            IntType::U16 => "u16",
+            IntType::U32 => "u32",
+            IntType::U64 => "u64",
+        }
+    }
+
     /// The Solidity fixed-width type name.
     pub fn sol_name(self) -> &'static str {
         match self {
@@ -150,6 +160,12 @@ impl Ty {
         match self {
             Ty::Int(t) => t.go_name(),
             Ty::Float(_) => unreachable!("float types do not go through the Go oracle"),
+        }
+    }
+    pub fn rust_name(self) -> &'static str {
+        match self {
+            Ty::Int(t) => t.rust_name(),
+            Ty::Float(_) => unreachable!("float types do not go through the Rust oracle"),
         }
     }
     pub fn sol_name(self) -> &'static str {

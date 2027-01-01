@@ -28,6 +28,8 @@ pub struct Verdict {
     pub conformant: bool,
     /// `(held, checked)` for the profile's postcondition, if it declares one.
     pub postcondition: Option<(usize, usize)>,
+    /// Inputs where the written overflow rule contradicts the source.
+    pub rule_errors: usize,
     pub vectors: usize,
     pub seed: u64,
 }
@@ -38,6 +40,7 @@ impl Verdict {
             level: Level::L0Typechecks,
             conformant: cmp.conformant(),
             postcondition: cmp.postcondition(),
+            rule_errors: cmp.rule_errors.len(),
             vectors: cmp.lines.len(),
             seed,
         };
@@ -50,7 +53,7 @@ impl Verdict {
     /// Model and source agree, and the answer they agree on is right: a source
     /// and a model that share a mistake are bit-exact and still wrong.
     pub fn accepted(&self) -> bool {
-        self.conformant && self.postcondition_held()
+        self.conformant && self.postcondition_held() && self.rule_errors == 0
     }
 
     fn postcondition_held(&self) -> bool {
@@ -70,6 +73,8 @@ pub fn print_human(cmp: &Comparison, v: &Verdict, fn_name: &str) {
     println!("  ────────────────────────────────────────────────");
     if v.accepted() {
         println!("  level: L1 conformant/{}  (bit-exact on the safe domain)", v.vectors);
+    } else if v.rule_errors > 0 {
+        println!("  level: L0 typechecks  —  the written overflow rule is WRONG on {} input(s), e.g. {}", v.rule_errors, cmp.rule_errors[0]);
     } else if let (true, Some((held, total))) = (v.conformant, v.postcondition) {
         println!("  level: L0 typechecks  —  model and source agree, but the postcondition FAILS on {} of {total}", total - held);
     } else {
@@ -77,8 +82,13 @@ pub fn print_human(cmp: &Comparison, v: &Verdict, fn_name: &str) {
     }
     println!();
     println!("  vectors : {}  (seed {:#018x})", v.vectors, v.seed);
-    println!("  conform : {conform}  (Lean == C++, bit-exact)");
-    println!("  declared: {declared}  (Lean OVERFLOW, C++ wraps — declared overflow class)");
+    println!("  conform : {conform}  (Lean == source, bit-exact)");
+    let by = match cmp.wraps_from {
+        "source" => "by its own report",
+        "never" => "which this source never does",
+        _ => "by the written rule",
+    };
+    println!("  declared: {declared}  (Lean OVERFLOW, source wraps, {by} — declared overflow class)");
     if tolerance > 0 {
         println!("  tol-div : {tolerance}  (float results differ but within --float-tol — benign rounding)");
     }
@@ -103,14 +113,14 @@ pub fn print_human(cmp: &Comparison, v: &Verdict, fn_name: &str) {
         println!();
         println!("  divergence (declared, overflow class):");
         println!("    lean: {} => OVERFLOW", l.vector.key());
-        println!("    cpp : {} => {}  (silently wrapped)", l.vector.key(), l.cpp);
+        println!("    src : {} => {}  (silently wrapped)", l.vector.key(), l.cpp);
     }
 
     if mismatch > 0 {
         println!();
         println!("  UNEXPLAINED MISMATCHES (conformance failures):");
         for l in cmp.mismatches().take(20) {
-            println!("    {}  cpp={}  lean={}", l.vector.key(), l.cpp, l.lean);
+            println!("    {}  src={}  lean={}", l.vector.key(), l.cpp, l.lean);
         }
     }
     println!();
@@ -157,6 +167,8 @@ pub fn write_json(
     if let Some((held, total)) = v.postcondition {
         writeln!(s, "  \"postcondition\": {{ \"held\": {held}, \"checked\": {total} }},").unwrap();
     }
+    writeln!(s, "  \"wraps_from\": {},", jstr(cmp.wraps_from)).unwrap();
+    writeln!(s, "  \"rule_errors\": {},", v.rule_errors).unwrap();
     writeln!(s, "  \"vectors\": {},", v.vectors).unwrap();
     writeln!(s, "  \"seed\": {},", jstr(&format!("{:#018x}", v.seed))).unwrap();
     writeln!(s, "  \"counts\": {{").unwrap();
@@ -204,7 +216,7 @@ pub fn write_json(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::compare::{compare, Profile};
+    use crate::compare::{compare, Profile, Wraps};
     use crate::vectors::Vector;
     use std::collections::HashMap;
 
@@ -212,7 +224,7 @@ mod tests {
     fn agree_on(r: &str) -> Verdict {
         let v = Vector::new(vec![10]);
         let m = HashMap::from([(v.key(), r.to_string())]);
-        Verdict::assess(&compare(&[v], &m, &m, Profile::Isqrt, None), 0)
+        Verdict::assess(&compare(&[v], &m, &m, Profile::Isqrt, None, &Wraps::Unknown), 0)
     }
 
     #[test]

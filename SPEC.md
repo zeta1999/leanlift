@@ -97,8 +97,9 @@ The source implementation is the oracle. We execute it natively and compare.
 - **C++** → `clang++ -shared -fPIC` with an `extern "C"` ABI shim → `.so`/`.dylib`;
   `dlopen`/`dlsym` from a small runner; call with each vector.
 - **Go** → `go build -buildmode=c-shared` → `.so`/`.dylib` + header; same `dlopen`.
-- **Rust** → `crate-type=["cdylib"]` (or call the real fn from a harness bin, as the
-  spike does).
+- **Rust** → call the real function of the crate from a harness bin, with overflow
+  checks on; a panic is the `OVERFLOW` token. Where a C++ version exists (`rust-*`),
+  it must give the same answers.
 - **Solidity** → **no dlopen**: deploy+call on an embedded EVM (`revm`/`evmone`);
   the "vector" is calldata, the "result" is return data. This asymmetry is
   first-class, not a hack.
@@ -119,7 +120,10 @@ Each side emits a normalized line `args => RESULT`; the comparator joins by inpu
 - **error / trap** — a distinguished `OVERFLOW`/`TRAP`/`REVERT` token. The
   comparator knows that source semantics differ here (C++ wrap vs Rust panic vs
   Lean `Result.fail` vs Solidity revert) and classifies the line as a
-  **semantic-divergence class**, not a flat pass/fail (see §12).
+  **semantic-divergence class**, not a flat pass/fail (see §12). For C++ the source
+  itself says which inputs wrapped (a second build with clang's
+  `-fsanitize=unsigned-integer-overflow`); a profile's written rule that disagrees
+  fails the run. Go and Solidity rely on the rule alone.
 
 ## 7. Annotation ingestion → Contract IR
 
