@@ -7,9 +7,12 @@
 -- when hi-lo ≤ eps, and the postcondition's upper bound widens to (lo+eps+1)²
 -- via squaring-monotonicity (Nat.mul_le_mul on hi+1 ≤ lo+eps+1). See
 -- docs/PLAN-proofs.md Appendix A. Sorry-free.
+-- The statement is the definition that `lift verify` tests the source with
+-- (lean/LeanLift/Post.lean). `show` writes it out; Lean checks the two are the same.
 theorem bisect_correct (n eps : Std.U32) :
-    bisect_sqrt n eps ⦃ r =>
-      r.val * r.val ≤ n.val ∧ n.val < (r.val + eps.val + 1) * (r.val + eps.val + 1) ⦄ := by
+    bisect_sqrt n eps ⦃ r => LeanLift.Post.bisect_sqrt n.val eps.val r.val ⦄ := by
+  show bisect_sqrt n eps ⦃ r =>
+    r.val * r.val ≤ n.val ∧ n.val < (r.val + eps.val + 1) * (r.val + eps.val + 1) ⦄
   unfold bisect_sqrt bisect_sqrt_loop
   apply loop.spec_decr_nat
     (measure := fun x => x.2.val - x.1.val)

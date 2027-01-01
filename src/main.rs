@@ -20,6 +20,7 @@ mod lang;
 mod leanrt;
 mod models;
 mod mutants;
+mod post;
 mod oracle;
 mod oracle_sol;
 mod prove;
@@ -363,7 +364,7 @@ fn source_side(ex: &examples::Example, work: &Path) -> (domain::Inputs, oracle::
     eprintln!("  example `{}`: {} vectors (seed {:#018x})", ex.name, vecs.len(), vectors::SEED);
 
     // 3. source oracle (native for C++/Go/Rust, EVM for Solidity).
-    let answers = match oracle::run(ex.lang, &ex.source, ex.fn_name, &ex.signature, vecs, work) {
+    let mut answers = match oracle::run(ex.lang, &ex.source, ex.fn_name, &ex.signature, vecs, work) {
         Ok(m) => m,
         Err(e) => {
             eprintln!("error building/running oracle: {e}");
@@ -384,6 +385,11 @@ fn source_side(ex: &examples::Example, work: &Path) -> (domain::Inputs, oracle::
             // No C++ compiler: the Rust is still the reference.
             Err(e) => eprintln!("  mirror: {} not compared ({e})", mirror.display()),
         }
+    }
+    // Is the source itself right? Where Lean can say, Lean says.
+    if let Err(e) = answers.judge(ex.fn_name, vecs, work) {
+        eprintln!("error: {e}");
+        exit(1);
     }
     (inputs, answers)
 }
@@ -425,7 +431,7 @@ fn mutants_cmd(mut a: Vec<String>) {
     let start = std::time::Instant::now();
     let lean = leanrt::run(&model, &inputs.vectors, &work).unwrap_or_else(|e| fail(e.0));
     let limit = mutants::limit(start.elapsed());
-    let cmp = compare::compare(&inputs.vectors, &answers.values, &lean, ex.profile, float, &answers.wraps);
+    let cmp = compare::compare(&inputs.vectors, &answers, &lean, ex.profile, float);
     if !report::Verdict::assess(&cmp, vectors::SEED).accepted() {
         fail(format!("{} itself does not pass; see `lift verify`", runner.display()));
     }
@@ -525,7 +531,7 @@ fn verify_cmd(args: Args) {
     };
 
     // 5. compare + classify.
-    let cmp = compare::compare(vecs, &answers.values, &lean, ex.profile, float, &answers.wraps);
+    let cmp = compare::compare(vecs, &answers, &lean, ex.profile, float);
     let verdict = report::Verdict::assess(&cmp, vectors::SEED);
 
     // 6. a failure, made as small as it gets.

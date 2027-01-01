@@ -7,6 +7,8 @@
 //! `wrap`) — confirmed independently here by recomputing the overflow predicate
 //! in wide arithmetic. A divergence the profile does NOT explain is a real bug.
 
+use crate::oracle::Answers;
+use crate::post::Judged;
 use crate::vectors::Vector;
 use std::collections::{HashMap, HashSet};
 
@@ -63,32 +65,6 @@ impl Profile {
     /// postcondition declared for this profile.
     pub fn postcondition(self, args: &[u64], result: u64) -> Option<bool> {
         match self {
-            // r*r ≤ n < (r+1)*(r+1), in wide arithmetic.
-            Profile::Isqrt => {
-                let (n, r) = (args[0] as u128, result as u128);
-                Some(r * r <= n && n < (r + 1) * (r + 1))
-            }
-            // lo*lo ≤ n < (lo + eps + 1)²  (the ε-bracket guarantee)
-            Profile::Bisect => {
-                let (n, eps, lo) = (args[0] as u128, args[1] as u128, result as u128);
-                Some(lo * lo <= n && n < (lo + eps + 1) * (lo + eps + 1))
-            }
-            // q is representable at `prec` bits and within ulp/2 of n (the RNE
-            // rounding-error bound — a real error estimate, checked empirically).
-            Profile::Quant => {
-                let (prec, n, q) = (args[0], args[1], result);
-                if n == 0 {
-                    return Some(q == 0);
-                }
-                let e = n.ilog2() as u64;
-                if e <= prec {
-                    return Some(q == n); // exact
-                }
-                let step = 1u128 << (e - prec);
-                let repr = (q as u128) % step == 0;
-                let err = (q as i128 - n as i128).unsigned_abs() <= step / 2;
-                Some(repr && err)
-            }
             // Float optimizers — args/result are IEEE bit patterns. The objective
             // is fixed per kernel; we check the optimizer's own guarantee.
             // gss: minimize f(x)=(x-3)²+1 on [a,b] → a ≤ x ≤ b and no worse than
@@ -179,12 +155,15 @@ impl Profile {
         }
     }
 
-    /// Human description of the postcondition (for the report).
+    /// Is the postcondition written in Lean (`lean/LeanLift/Post.lean`), where the
+    /// proof states it too? The source's answers then carry Lean's word on each.
+    pub fn judged_in_lean(self) -> bool {
+        matches!(self, Profile::Isqrt | Profile::Bisect | Profile::Quant)
+    }
+
+    /// Human description of a postcondition checked here (for the report).
     pub fn postcondition_desc(self) -> Option<&'static str> {
         match self {
-            Profile::Isqrt => Some("r·r ≤ n < (r+1)²"),
-            Profile::Bisect => Some("lo·lo ≤ n < (lo+eps+1)²"),
-            Profile::Quant => Some("q representable, |q−n| ≤ ulp/2"),
             Profile::OptGss => Some("a ≤ x ≤ b ∧ |x − 3| ≤ ½·tol + √ε"),
             Profile::OptGd => Some("0 ≤ f(x_K) ≤ f(x_0)  (descent)"),
             Profile::OptHj => Some("0 ≤ f(best) ≤ f(start)  (no worse than start)"),
@@ -451,6 +430,8 @@ pub struct Comparison {
     /// Inputs where the profile's written overflow rule and the source's own report
     /// differ: the rule is wrong, and Go and Solidity have nothing else to go by.
     pub rule_errors: Vec<String>,
+    /// Lean's word on the source's answers, where the postcondition is written in Lean.
+    pub judged: Option<Judged>,
 }
 
 impl Comparison {
@@ -476,7 +457,7 @@ impl Comparison {
     /// Empirically check the profile's postcondition on every result. Returns
     /// `(held, total)`, or `None` if the profile declares no postcondition.
     pub fn postcondition(&self) -> Option<(usize, usize)> {
-        self.profile.postcondition_desc()?;
+        self.postcondition_desc()?;
         let mut held = 0;
         let mut total = 0;
         for ok in self.lines.iter().filter_map(|l| self.line_postcondition(l)) {
@@ -486,8 +467,23 @@ impl Comparison {
         Some((held, total))
     }
 
+    /// What the postcondition says (for the report).
+    pub fn postcondition_desc(&self) -> Option<String> {
+        if self.profile.judged_in_lean() {
+            let says = self.judged.as_ref().map(|j| format!("{}  in Lean: {}", j.says, j.name));
+            return Some(says.unwrap_or("not evaluated".into()));
+        }
+        self.profile.postcondition_desc().map(str::to_string)
+    }
+
     fn line_postcondition(&self, l: &Line) -> Option<bool> {
-        self.profile.postcondition(&l.vector.args, l.cpp.parse().ok()?)
+        let answer = l.cpp.parse().ok()?;
+        if self.profile.judged_in_lean() {
+            // Never asked, or asked about other vectors: not known to hold.
+            let held = self.judged.as_ref().and_then(|j| j.held.get(&l.vector.key()));
+            return Some(held.copied().unwrap_or(false));
+        }
+        self.profile.postcondition(&l.vector.args, answer)
     }
 
     /// Does the run fail on this line, the way the whole run fails: a mismatch, or,
@@ -506,16 +502,16 @@ impl Comparison {
     }
 }
 
-/// Join oracle results and the Lean result map (both keyed by `"a b c …"`) and
-/// classify each line against the profile.
+/// Join the source's answers and the Lean result map (both keyed by `"a b c …"`)
+/// and classify each line against the profile.
 pub fn compare(
     vectors: &[Vector],
-    cpp: &HashMap<String, String>,
+    source: &Answers,
     lean: &HashMap<String, String>,
     profile: Profile,
     float: Option<FloatCompare>,
-    wraps: &Wraps,
 ) -> Comparison {
+    let (cpp, wraps) = (&source.values, &source.wraps);
     let mut rule_errors = Vec::new();
     let mut lines = Vec::with_capacity(vectors.len());
     for v in vectors {
@@ -589,12 +585,17 @@ pub fn compare(
             class,
         });
     }
-    Comparison { lines, profile, wraps_from: wraps.tag(), rule_errors }
+    Comparison { lines, profile, wraps_from: wraps.tag(), rule_errors, judged: source.judged.clone() }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A source that cannot say where it wraps.
+    fn by_rule(values: &HashMap<String, String>) -> Answers {
+        Answers::new(values.clone(), Wraps::Unknown)
+    }
 
     fn f64c(tol: FloatTol) -> FloatCompare {
         FloatCompare { tol, width: 64 }
@@ -606,7 +607,7 @@ mod tests {
     fn one(profile: Profile, args: &[u64], cpp: &str, lean: &str) -> Comparison {
         let v = Vector::new(args.to_vec());
         let m = |r: &str| HashMap::from([(v.key(), r.to_string())]);
-        compare(&[v.clone()], &m(cpp), &m(lean), profile, None, &Wraps::Unknown)
+        compare(&[v.clone()], &by_rule(&m(cpp)), &m(lean), profile, None)
     }
 
     #[test]
@@ -628,7 +629,7 @@ mod tests {
         let v = Vector::new(vec![d, 1, 1000, 500]); // the rule says: wraps
         let m = |r: &str| HashMap::from([(v.key(), r.to_string())]);
         let run = |w: Wraps| {
-            compare(&[v.clone()], &m("9"), &m("OVERFLOW"), Profile::Streamed, None, &w)
+            compare(&[v.clone()], &Answers::new(m("9"), w), &m("OVERFLOW"), Profile::Streamed, None)
         };
         let yes = run(Wraps::Reported(HashSet::from([v.key()])));
         assert!(yes.lines[0].class == Class::DeclaredOverflow && yes.rule_errors.is_empty());
@@ -781,20 +782,20 @@ mod tests {
 
         // bit-exact ⇒ Conform
         let (v, c, l) = one_vec_maps(0, &exact, &exact);
-        let cmp = compare(&v, &c, &l, Profile::Fadd, Some(f64c(FloatTol::Ulp(2))), &Wraps::Unknown);
+        let cmp = compare(&v, &by_rule(&c), &l, Profile::Fadd, Some(f64c(FloatTol::Ulp(2))));
         assert_eq!(cmp.count(Class::Conform), 1);
         assert!(cmp.conformant());
 
         // within tolerance ⇒ ToleranceDivergence, still conformant
         let (v, c, l) = one_vec_maps(0, &exact, &near);
-        let cmp = compare(&v, &c, &l, Profile::Fadd, Some(f64c(FloatTol::Ulp(2))), &Wraps::Unknown);
+        let cmp = compare(&v, &by_rule(&c), &l, Profile::Fadd, Some(f64c(FloatTol::Ulp(2))));
         assert_eq!(cmp.count(Class::ToleranceDivergence), 1);
         assert_eq!(cmp.count(Class::Conform), 0);
         assert!(cmp.conformant(), "within-tolerance is a benign, conformant divergence");
 
         // outside tolerance ⇒ Mismatch, NOT conformant (teeth: no masking real bugs)
         let (v, c, l) = one_vec_maps(0, &exact, &far);
-        let cmp = compare(&v, &c, &l, Profile::Fadd, Some(f64c(FloatTol::Ulp(2))), &Wraps::Unknown);
+        let cmp = compare(&v, &by_rule(&c), &l, Profile::Fadd, Some(f64c(FloatTol::Ulp(2))));
         assert_eq!(cmp.count(Class::Mismatch), 1);
         assert!(!cmp.conformant());
     }
@@ -804,10 +805,10 @@ mod tests {
         // With `float = None`, the integer/bit-exact string path is used verbatim —
         // identical strings Conform, differing strings Mismatch.
         let (v, c, l) = one_vec_maps(5, "42", "42");
-        let cmp = compare(&v, &c, &l, Profile::Avg, None, &Wraps::Unknown);
+        let cmp = compare(&v, &by_rule(&c), &l, Profile::Avg, None);
         assert_eq!(cmp.count(Class::Conform), 1);
         let (v, c, l) = one_vec_maps(5, "42", "43");
-        let cmp = compare(&v, &c, &l, Profile::Avg, None, &Wraps::Unknown);
+        let cmp = compare(&v, &by_rule(&c), &l, Profile::Avg, None);
         assert_eq!(cmp.count(Class::Mismatch), 1);
     }
 
@@ -815,7 +816,7 @@ mod tests {
     fn compare_float_missing_or_unparseable_side_is_mismatch() {
         let exact = 1.0f64.to_bits().to_string();
         let (v, c, l) = one_vec_maps(0, &exact, "<missing>");
-        let cmp = compare(&v, &c, &l, Profile::Fadd, Some(f64c(FloatTol::Ulp(4))), &Wraps::Unknown);
+        let cmp = compare(&v, &by_rule(&c), &l, Profile::Fadd, Some(f64c(FloatTol::Ulp(4))));
         assert_eq!(cmp.count(Class::Mismatch), 1, "a missing side is never within tolerance");
     }
 }

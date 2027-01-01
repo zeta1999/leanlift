@@ -214,8 +214,10 @@ pub struct Sides<'a> {
 }
 
 impl Sides<'_> {
-    fn compare(&self, vectors: &[Vector]) -> Result<Comparison, String> {
-        let src = oracle::again(
+    /// Both sides on other vectors, and, where that is the failure, whether the
+    /// source is right there.
+    fn compare(&self, vectors: &[Vector], how: Failure) -> Result<Comparison, String> {
+        let mut src = oracle::again(
             self.lang, self.source, self.fn_name, self.sig, self.answers, vectors, self.work_dir,
         )?;
         // A wrong model may never return on an input that the vectors did not hold.
@@ -228,7 +230,10 @@ impl Sides<'_> {
             }
             LeanEnv::Aeneas { .. } => leanrt::run(self.candidate, vectors, self.work_dir).map_err(|e| e.0)?,
         };
-        Ok(compare(vectors, &src.values, &lean, self.profile, self.float, &src.wraps))
+        if how == Failure::Postcondition {
+            src.judge(self.fn_name, vectors, self.work_dir)?;
+        }
+        Ok(compare(vectors, &src, &lean, self.profile, self.float))
     }
 
     /// Shrink the failure `cmp` shows. `None` if it shows none. If a side cannot be
@@ -241,10 +246,10 @@ impl Sides<'_> {
             c.lines.iter().filter(|l| c.fails(l, how)).map(|l| l.vector.clone()).collect()
         };
         let shrunk = shrink(&domain, tys, of(cmp), &mut |batch| {
-            let c = self.compare(batch)?;
+            let c = self.compare(batch, how)?;
             Ok(c.lines.iter().map(|l| c.fails(l, how)).collect())
         })
-        .and_then(|s| Ok((self.compare(std::slice::from_ref(&s.vector))?, s.rounds)));
+        .and_then(|s| Ok((self.compare(std::slice::from_ref(&s.vector), how)?, s.rounds)));
         let (c, rounds) = match shrunk {
             Ok((c, rounds)) => (c, rounds),
             Err(e) => {

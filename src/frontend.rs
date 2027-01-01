@@ -9,6 +9,7 @@
 //!     still go through the differential oracle.
 
 use crate::leanrt::{Candidate, LeanEnv};
+use crate::post;
 use crate::sig::Signature;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -306,7 +307,7 @@ fn extract_rust(
     sig: &Signature,
     work_dir: &Path,
 ) -> Result<Candidate, String> {
-    let def = extract_rust_def(crate_dir, entrypoint, work_dir)?;
+    let def = extract_def(crate_dir, entrypoint, work_dir)?;
     let runner = work_dir.join("RustRunner.lean");
     std::fs::write(&runner, rust_runner(&def, entrypoint, sig))
         .map_err(|e| format!("cannot write runner: {e}"))?;
@@ -318,13 +319,19 @@ pub fn aeneas_install() -> PathBuf {
     aeneas_dir()
 }
 
-/// Run Charon+Aeneas and return the extracted entrypoint `def` as Lean text.
-/// Shared by the candidate runner (L1) and the proof assembler (L3).
+/// What a theorem about `entrypoint` is stated over: the extracted `def`, after the
+/// postconditions of `lean/LeanLift/Post.lean` if one of them is about it (L3).
 pub fn extract_rust_def(
     crate_dir: &Path,
     entrypoint: &str,
     work_dir: &Path,
 ) -> Result<String, String> {
+    let def = extract_def(crate_dir, entrypoint, work_dir)?;
+    Ok(if post::exists(entrypoint) { format!("{}\n{def}", post::LEAN) } else { def })
+}
+
+/// Run Charon+Aeneas and return the extracted entrypoint `def` as Lean text.
+fn extract_def(crate_dir: &Path, entrypoint: &str, work_dir: &Path) -> Result<String, String> {
     let aeneas = aeneas_dir();
     let charon = aeneas.join("charon/bin/charon");
     let aeneas_bin = aeneas.join("bin/aeneas");

@@ -183,6 +183,21 @@ for pair in "streamed:$TMP/BadStreamed.lean" "avg:$TMP/BadAvg.lean" "streamed:$T
   fi
 done
 
+# The same mistake in the source and in the model: they agree on every vector, and the
+# postcondition in lean/LeanLift/Post.lean is what says both are wrong.
+mkdir -p "$TMP/shared/examples/quant"
+ln -sfn "$PWD/lean" "$TMP/shared/lean"
+sed 's/if (rem > half) return low + step;/if (rem > half) return low + step + step;/' examples/quant/quant.cpp > "$TMP/shared/examples/quant/quant.cpp"
+sed 's/if rem > half then low + step/if rem > half then low + step + step/' examples/quant/Quant.lean > "$TMP/shared/examples/quant/Quant.lean"
+LIFT_ABS="$(cd "$(dirname "$LIFT")" && pwd)/$(basename "$LIFT")"
+if (cd "$TMP/shared" && "$LIFT_ABS" verify quant --out r.json) >"$TMP/shared.out" 2>&1; then
+  bad "a mistake shared by source and model passed (exit 0)"
+elif grep -q 'mismatch: 0 ' "$TMP/shared.out" && grep -q '"lean": "LeanLift.Post.quantize_rne"' "$TMP/shared/r.json" \
+     && grep -q '"input": "2 19", "cpp": 24' "$TMP/shared/r.json"; then
+  pass "a mistake shared by source and model caught by the Lean postcondition (19 rounds to 24)"
+else
+  bad "a shared mistake failed for another reason"; cat "$TMP/shared.out"
+fi
 # A mismatch is reported small: both sides are rerun on ever simpler inputs. For the
 # eager model the least deposit with 3 * deposit >= 2^64, and no time above 3.
 if grep -q '"input": "6148914691236517206 0 1 3"' "$TMP/bad_streamed.json"; then

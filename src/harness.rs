@@ -112,7 +112,7 @@ pub fn run_llm(
                 last_candidate = None;
             }
             Ok(lean_map) => {
-                let cmp = compare::compare(vectors, &answers.values, &lean_map, profile, float, &answers.wraps);
+                let cmp = compare::compare(vectors, answers, &lean_map, profile, float);
                 if cmp.conformant() {
                     eprintln!("  harness: iter {iter} — conformant ✔");
                     return Ok(LlmOutcome { candidate, iters: iter, conformant: true });

@@ -6,9 +6,12 @@
 --   lo + hi + 1 ≤ 131071 < 2³²  and  mid² ≤ 65535² < 2³²  and  1 ≤ mid.
 -- The engine prepends `import Aeneas`, the opens, `namespace kernel`, and the
 -- freshly-EXTRACTED defs, then appends `end kernel`.
+-- The statement is the definition that `lift verify` tests the source with
+-- (lean/LeanLift/Post.lean). `show` writes it out; Lean checks the two are the same.
 set_option maxHeartbeats 1000000 in
 theorem isqrt_correct (n : Std.U32) :
-    isqrt n ⦃ r => r.val * r.val ≤ n.val ∧ n.val < (r.val + 1) * (r.val + 1) ⦄ := by
+    isqrt n ⦃ r => LeanLift.Post.isqrt n.val r.val ⦄ := by
+  show isqrt n ⦃ r => r.val * r.val ≤ n.val ∧ n.val < (r.val + 1) * (r.val + 1) ⦄
   unfold isqrt isqrt_loop
   apply loop.spec_decr_nat
     (measure := fun x => x.2.val - x.1.val)

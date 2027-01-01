@@ -14,6 +14,7 @@
 
 use crate::compare::Wraps;
 use crate::lang::Lang;
+use crate::post::{self, Judged};
 use crate::sig::Signature;
 use crate::vectors::Vector;
 use std::collections::{HashMap, HashSet};
@@ -26,6 +27,21 @@ pub struct Answers {
     /// Input key → decimal result or `OVERFLOW`.
     pub values: HashMap<String, String>,
     pub wraps: Wraps,
+    /// Which of them are right, by the postcondition in Lean, if there is one and
+    /// [`Answers::judge`] asked.
+    pub judged: Option<Judged>,
+}
+
+impl Answers {
+    pub fn new(values: HashMap<String, String>, wraps: Wraps) -> Answers {
+        Answers { values, wraps, judged: None }
+    }
+
+    /// Hold the answers to `fn_name`'s postcondition in Lean.
+    pub fn judge(&mut self, fn_name: &str, vectors: &[Vector], work_dir: &Path) -> Result<(), String> {
+        self.judged = post::judge(fn_name, vectors, &self.values, work_dir)?;
+        Ok(())
+    }
 }
 
 pub fn run(
@@ -53,7 +69,7 @@ pub fn run(
             }),
         _ => Wraps::Unknown,
     };
-    Ok(Answers { values, wraps })
+    Ok(Answers::new(values, wraps))
 }
 
 /// Ask the source again: the program [`run`] built for it in `work_dir`, on other
@@ -78,7 +94,7 @@ pub fn again(
         Wraps::Reported(_) => Wraps::Reported(read_wraps(&work_dir.join("oracle_wraps"), &vec_file)?),
         other => other.clone(),
     };
-    Ok(Answers { values, wraps })
+    Ok(Answers::new(values, wraps))
 }
 
 /// Hold a second reference in another language against the first: same value, or
@@ -478,9 +494,8 @@ mod tests {
     #[test]
     fn a_mirror_must_give_the_same_answers() {
         let vs = ramp_vectors();
-        let ans = |vals: [&str; 4], wraps: Wraps| Answers {
-            values: vs.iter().map(Vector::key).zip(vals.map(str::to_string)).collect(),
-            wraps,
+        let ans = |vals: [&str; 4], wraps: Wraps| {
+            Answers::new(vs.iter().map(Vector::key).zip(vals.map(str::to_string)).collect(), wraps)
         };
         let rust = ans(["5", "OVERFLOW", "9", "0"], Wraps::Never);
         let wrapped = Wraps::Reported(HashSet::from([vs[1].key()]));

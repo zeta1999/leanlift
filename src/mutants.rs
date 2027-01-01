@@ -290,7 +290,7 @@ fn one(
         Limited::Refused => Fate::NotLean,
         Limited::Died => Fate::Died,
         Limited::Answers(lean) => {
-            let cmp = compare::compare(&inputs.vectors, &answers.values, &lean, ex.profile, float, &answers.wraps);
+            let cmp = compare::compare(&inputs.vectors, answers, &lean, ex.profile, float);
             if Verdict::assess(&cmp, SEED).accepted() { Fate::Slipped } else { Fate::Caught }
         }
     })

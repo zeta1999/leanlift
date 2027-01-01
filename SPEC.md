@@ -210,6 +210,12 @@ classes hit), the **divergence table** (e.g. "40/450 vectors: source wraps, Lean
 fails — `deposit*(t-start) ≥ 2^64`"), and the content hash of the candidate. A
 failed run also carries `smallest_failure`: the shrunk input and both answers.
 
+**One definition of "right".** The postcondition of an integer function is a Lean
+definition in `lean/LeanLift/Post.lean`, named after the function. L1 evaluates it on the
+source's answers (`postcondition.lean` in `report.json` names it), and the L3 theorem
+states it. Float postconditions stay in `compare.rs`, because Lean proves nothing about
+its built-in `Float`.
+
 **How much is "N vectors" worth?** `lift mutants <example>` plants one small error at a
 time in a model that passes (an operator, a comparison, a number one off, two operands
 or parameters exchanged) and reports the share the vectors catch, with every edit that

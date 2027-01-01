@@ -74,7 +74,11 @@ Other projects that bring code into Lean, to study and compare with leanlift.
   `quant.cpp` loops forever for n >= 2^63, so its range ends there.
 - [x] Shrink mismatches by rerunning both sides, for the report and for the repair
   loop.
-- [ ] Evaluate the Lean postcondition on the source's answer.
+- [x] Evaluate the Lean postcondition on the source's answer: one definition in
+  `lean/LeanLift/Post.lean` for the test and the theorem. Still to run with a real
+  Aeneas: `lift prove rust-isqrt`, `rust-bisect` and `c2r-isqrt`.
+- [ ] `quant`: prove its postcondition for the hand-written model; today it is only
+  tested.
 - [x] `rust-*`: run the Rust as the oracle, not only the C++ mirror.
 
 ## Lean checkers and libraries

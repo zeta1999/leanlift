@@ -221,7 +221,8 @@ kernels never did. Do `isqrt` first (single postcondition, simpler loop), then
 ## Appendix A — worked example: proving a loop (the `isqrt` recipe)
 
 This documents, reproducibly, how `lift prove rust-isqrt` closes
-`isqrt_correct : isqrt n ⦃ r => r.val*r.val ≤ n.val ∧ n.val < (r.val+1)*(r.val+1) ⦄`
+`isqrt_correct : isqrt n ⦃ r => LeanLift.Post.isqrt n.val r.val ⦄`, which unfolds to
+`r.val*r.val ≤ n.val ∧ n.val < (r.val+1)*(r.val+1)`,
 over the **Aeneas-extracted loop** — the concrete instance of §I.1's procedure for
 a kernel with a `while`. The full proof is `examples/isqrt/IsqrtProofs.lean`.
 

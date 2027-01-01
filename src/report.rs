@@ -115,7 +115,7 @@ pub fn print_human(
 
     // Empirical postcondition ("analysis") if the profile declares one.
     if let (Some((held, total)), Some(desc)) =
-        (v.postcondition, cmp.profile.postcondition_desc())
+        (v.postcondition, cmp.postcondition_desc())
     {
         let mark = if held == total { "✔" } else { "✘" };
         println!("  postcond: {held}/{total} hold  ({desc})  {mark}");
@@ -190,7 +190,9 @@ pub fn write_json(
     writeln!(s, "  \"level\": {},", jstr(v.level.tag())).unwrap();
     writeln!(s, "  \"conformant\": {},", v.conformant).unwrap();
     if let Some((held, total)) = v.postcondition {
-        writeln!(s, "  \"postcondition\": {{ \"held\": {held}, \"checked\": {total} }},").unwrap();
+        // The Lean definition that decided, which the theorem states as well.
+        let by = cmp.judged.as_ref().map_or(String::new(), |j| format!(", \"lean\": {}", jstr(&j.name)));
+        writeln!(s, "  \"postcondition\": {{ \"held\": {held}, \"checked\": {total}{by} }},").unwrap();
     }
     writeln!(s, "  \"wraps_from\": {},", jstr(cmp.wraps_from)).unwrap();
     writeln!(s, "  \"rule_errors\": {},", v.rule_errors).unwrap();
@@ -315,23 +317,33 @@ pub fn mutants(example: &str, all: &[(Mutant, Fate)], vectors: usize, path: &std
 mod tests {
     use super::*;
     use crate::compare::{compare, Profile, Wraps};
+    use crate::oracle::Answers;
+    use crate::post::Judged;
     use crate::vectors::Vector;
     use std::collections::HashMap;
 
-    /// isqrt(10): source and model give the same answer `r`.
-    fn agree_on(r: &str) -> Verdict {
+    /// isqrt(10): source and model give the same answer; `right` is Lean's word on it.
+    fn agree(right: Option<bool>) -> Verdict {
         let v = Vector::new(vec![10]);
-        let m = HashMap::from([(v.key(), r.to_string())]);
-        Verdict::assess(&compare(&[v], &m, &m, Profile::Isqrt, None, &Wraps::Unknown), 0)
+        let m = HashMap::from([(v.key(), "3".to_string())]);
+        let mut source = Answers::new(m.clone(), Wraps::Unknown);
+        source.judged = right.map(|ok| Judged {
+            name: "LeanLift.Post.isqrt".into(),
+            says: "".into(),
+            held: HashMap::from([(v.key(), ok)]),
+        });
+        Verdict::assess(&compare(&[v], &source, &m, Profile::Isqrt, None), 0)
     }
 
     #[test]
     fn a_shared_mistake_is_not_l1() {
-        let right = agree_on("3");
+        let right = agree(Some(true));
         assert!(right.accepted() && right.level == Level::L1Conformant);
-        let wrong = agree_on("4");
+        let wrong = agree(Some(false));
         assert!(wrong.conformant && !wrong.accepted());
         assert!(wrong.level == Level::L0Typechecks);
         assert_eq!(wrong.postcondition, Some((0, 1)));
+        // Nobody asked Lean: that is not a pass.
+        assert!(!agree(None).accepted());
     }
 }

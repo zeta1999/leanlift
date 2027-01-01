@@ -181,6 +181,11 @@ lift prove rust-bisect   # bisect_correct: lo² ≤ n < (lo+eps+1)²   (bisectio
     axioms: propext, Classical.choice, Quot.sound
 ```
 
+These two state the definitions in
+[`lean/LeanLift/Post.lean`](lean/LeanLift/Post.lean), which `lift verify` also
+evaluates on the source's own answers: one definition of "right", so the proof and the
+test cannot drift apart.
+
 A false theorem fails to elaborate and exits nonzero — the Lean kernel is the
 gate. The engine lists the axioms of every theorem itself, whether or not the proof
 file prints them, and accepts those three only: a `sorry`, an `axiom` of the proof's
@@ -278,11 +283,13 @@ src/
   shrink.rs     a failing input made small, by rerunning both sides
   mutants.rs    lift mutants: one small error at a time, and how many the vectors catch
   compare.rs    bit-exact comparator + divergence classifier + postconditions
+  post.rs       the postconditions written in Lean, for the test and for the proof
   prove.rs      L3: assemble model + theorems, certify sorry-free
   models/       the behavioural-model axis (lift model)
 lean/LeanLift/
   Checked.lean  audited checked-integer library (the wrap-vs-fail semantics)
   Float.lean    audited IEEE-754 float library (bounded iteration, bit-exact)
+  Post.lean     what a right answer is, once per function: tested at L1, stated at L3
 examples/
   {streamed,avg,dot2,isqrt,bisect,quant}/   integer + low-precision kernels
   opt/{gss,gd,hj}.{cpp,lean}                float optimization kernels
