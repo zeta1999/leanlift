@@ -2,7 +2,8 @@
 //!
 //!   L0 typechecks    — candidate Lean compiled/ran against the support lib
 //!   L1 conformant/N  — bit-exact vs source on N vectors, divergences only in
-//!                      declared semantic classes
+//!                      declared semantic classes, and the profile's
+//!                      postcondition (if it has one) holds on every result
 //!   (L2 bounded-proved / L3 proved are later milestones.)
 
 use crate::compare::{Class, Comparison};
@@ -25,19 +26,35 @@ impl Level {
 pub struct Verdict {
     pub level: Level,
     pub conformant: bool,
+    /// `(held, checked)` for the profile's postcondition, if it declares one.
+    pub postcondition: Option<(usize, usize)>,
     pub vectors: usize,
     pub seed: u64,
 }
 
 impl Verdict {
     pub fn assess(cmp: &Comparison, seed: u64) -> Verdict {
-        let conformant = cmp.conformant();
-        Verdict {
-            level: if conformant { Level::L1Conformant } else { Level::L0Typechecks },
-            conformant,
+        let mut v = Verdict {
+            level: Level::L0Typechecks,
+            conformant: cmp.conformant(),
+            postcondition: cmp.postcondition(),
             vectors: cmp.lines.len(),
             seed,
+        };
+        if v.accepted() {
+            v.level = Level::L1Conformant;
         }
+        v
+    }
+
+    /// Model and source agree, and the answer they agree on is right: a source
+    /// and a model that share a mistake are bit-exact and still wrong.
+    pub fn accepted(&self) -> bool {
+        self.conformant && self.postcondition_held()
+    }
+
+    fn postcondition_held(&self) -> bool {
+        !matches!(self.postcondition, Some((held, total)) if held != total)
     }
 }
 
@@ -51,8 +68,10 @@ pub fn print_human(cmp: &Comparison, v: &Verdict, fn_name: &str) {
     println!();
     println!("  leanlift verdict — fn `{fn_name}`");
     println!("  ────────────────────────────────────────────────");
-    if v.conformant {
+    if v.accepted() {
         println!("  level: L1 conformant/{}  (bit-exact on the safe domain)", v.vectors);
+    } else if let (true, Some((held, total))) = (v.conformant, v.postcondition) {
+        println!("  level: L0 typechecks  —  model and source agree, but the postcondition FAILS on {} of {total}", total - held);
     } else {
         println!("  level: L0 typechecks  —  NOT conformant ({mismatch} unexplained divergence(s))");
     }
@@ -74,7 +93,7 @@ pub fn print_human(cmp: &Comparison, v: &Verdict, fn_name: &str) {
 
     // Empirical postcondition ("analysis") if the profile declares one.
     if let (Some((held, total)), Some(desc)) =
-        (cmp.postcondition(), cmp.profile.postcondition_desc())
+        (v.postcondition, cmp.profile.postcondition_desc())
     {
         let mark = if held == total { "✔" } else { "✘" };
         println!("  postcond: {held}/{total} hold  ({desc})  {mark}");
@@ -135,6 +154,9 @@ pub fn write_json(
     writeln!(s, "  \"fn\": {},", jstr(fn_name)).unwrap();
     writeln!(s, "  \"level\": {},", jstr(v.level.tag())).unwrap();
     writeln!(s, "  \"conformant\": {},", v.conformant).unwrap();
+    if let Some((held, total)) = v.postcondition {
+        writeln!(s, "  \"postcondition\": {{ \"held\": {held}, \"checked\": {total} }},").unwrap();
+    }
     writeln!(s, "  \"vectors\": {},", v.vectors).unwrap();
     writeln!(s, "  \"seed\": {},", jstr(&format!("{:#018x}", v.seed))).unwrap();
     writeln!(s, "  \"counts\": {{").unwrap();
@@ -177,4 +199,29 @@ pub fn write_json(
     writeln!(s, "}}").unwrap();
 
     std::fs::write(path, s)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::compare::{compare, Profile};
+    use crate::vectors::Vector;
+    use std::collections::HashMap;
+
+    /// isqrt(10): source and model give the same answer `r`.
+    fn agree_on(r: &str) -> Verdict {
+        let v = Vector::new(vec![10]);
+        let m = HashMap::from([(v.key(), r.to_string())]);
+        Verdict::assess(&compare(&[v], &m, &m, Profile::Isqrt, None), 0)
+    }
+
+    #[test]
+    fn a_shared_mistake_is_not_l1() {
+        let right = agree_on("3");
+        assert!(right.accepted() && right.level == Level::L1Conformant);
+        let wrong = agree_on("4");
+        assert!(wrong.conformant && !wrong.accepted());
+        assert!(wrong.level == Level::L0Typechecks);
+        assert_eq!(wrong.postcondition, Some((0, 1)));
+    }
 }

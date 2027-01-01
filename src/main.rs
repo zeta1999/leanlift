@@ -439,5 +439,5 @@ fn verify_cmd(args: Args) {
         eprintln!("  report.json -> {}", args.out.display());
     }
 
-    exit(if verdict.conformant { 0 } else { 1 });
+    exit(if verdict.accepted() { 0 } else { 1 });
 }
