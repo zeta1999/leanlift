@@ -51,6 +51,7 @@ theorem bisect_correct (n eps : Std.U32) :
         · scalar_tac
         · scalar_tac
     · -- i ≤ eps  ⇒  hi - lo ≤ eps : done lo, within the ε-bracket
+      simp only [Aeneas.Std.WP.spec_ok]
       refine ⟨hlo, ?_⟩
       -- n < (hi+1)² ≤ (lo+eps+1)²  since hi ≤ lo + eps
       have hb : hi.val + 1 ≤ lo.val + eps.val + 1 := by scalar_tac

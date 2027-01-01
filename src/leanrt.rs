@@ -81,8 +81,9 @@ pub fn run(
 
         if !output.status.success() {
             // A genuine typecheck/run failure is deterministic — fail fast, no retry.
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            return Err(LeanError(stderr.trim().to_string()));
+            // Lean prints what it refuses on stdout, and a crash on stderr.
+            let said = [&output.stdout, &output.stderr].map(|o| String::from_utf8_lossy(o).trim().to_string());
+            return Err(LeanError(said.join("\n").trim().to_string()));
         }
 
         let stdout = String::from_utf8_lossy(&output.stdout);

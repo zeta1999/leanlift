@@ -51,7 +51,8 @@ pub fn prove_aeneas(
         return Err(format!(
             "proof did not elaborate (see {}/proof.err):\n{}",
             work_dir.display(),
-            stderr.lines().take(10).collect::<Vec<_>>().join("\n")
+            // Lean's errors are on stdout; its warnings are in the file.
+            stdout.lines().filter(|l| l.contains(": error")).chain(stderr.lines()).take(10).collect::<Vec<_>>().join("\n")
         ));
     }
 
@@ -77,9 +78,9 @@ run_cmd do
       let range ← Lean.findDeclarationRanges? n
       let named := range.isSome && !n.isInternalDetail
       let line := (range.map (·.range.pos.line)).getD 0
-      let name := (Lean.privateToUserName? n).getD n
+      let declName := (Lean.privateToUserName? n).getD n
       IO.println <| "\t".intercalate
-        (["{tag}", "T", toString named, toString line, toString name] ++ axs.toList.map toString)
+        (["{tag}", "T", toString named, toString line, toString declName] ++ axs.toList.map toString)
   IO.println "{tag}\tEND"
 "#
     )

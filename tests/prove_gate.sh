@@ -39,7 +39,7 @@ A
 chmod +x "$T/aen/charon/bin/charon" "$T/aen/bin/aeneas"
 # Just the namespaces that `lift prove` opens, and what the statements of the square
 # roots need: Aeneas's own `⦃ r => … ⦄` on a stand-in integer. Like Aeneas, it
-# imports Lean.
+# imports Lean and makes `name` a keyword, so the audit cannot use it as a variable.
 cat > "$T/aen/backends/lean/Aeneas.lean" <<'A'
 import Lean
 namespace Aeneas
@@ -48,6 +48,7 @@ inductive Result (α : Type) where | ok (a : α) | fail
 def Std.WP.spec (x : Result α) (p : α → Prop) : Prop := match x with | .ok a => p a | .fail => False
 scoped syntax:54 term:55 " ⦃ " term " => " term " ⦄" : term
 macro_rules | `($e ⦃ $x => $p ⦄) => `(_root_.Aeneas.Std.WP.spec $e (fun $x => $p))
+syntax (name := standInAttr) "stand_in_spec" "(" "name" " := " ident ")" : attr
 end Aeneas
 def Aeneas.ControlFlow.stub := 0
 def Aeneas.Error.stub := 0
@@ -85,7 +86,8 @@ theorem one_eq_two : 1 = 2 := by sorry
 gate refused "an axiom of its own"        'axiom bad : False
 theorem one_eq_two : 1 = 2 := bad.elim
 #print axioms one_eq_two'                 '✗ kernel.one_eq_two: kernel.bad'
-gate refused "native_decide"              'theorem big : 2 ^ 70 % 3 = 1 := by native_decide' '✗ kernel.big'
+# By the audit, or from Lean 4.38 on by Lean itself.
+gate refused "native_decide"              'theorem big : 2 ^ 70 % 3 = 1 := by native_decide'
 gate refused "#exit before the audit"     'theorem one_eq_two : 1 = 2 := by sorry
 #exit'                                    'the proof file ends early'
 gate refused "a theorem in a comment"     '/-

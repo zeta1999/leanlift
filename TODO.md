@@ -75,8 +75,11 @@ Other projects that bring code into Lean, to study and compare with leanlift.
 - [x] Shrink mismatches by rerunning both sides, for the report and for the repair
   loop.
 - [x] Evaluate the Lean postcondition on the source's answer: one definition in
-  `lean/LeanLift/Post.lean` for the test and the theorem. Still to run with a real
-  Aeneas: `lift prove rust-isqrt`, `rust-bisect` and `c2r-isqrt`.
+  `lean/LeanLift/Post.lean` for the test and the theorem. Run with a real Aeneas
+  (f06cd91, Lean 4.38): every `rust-*` example and proof passes. `c2r-isqrt` was
+  proved over Rust written by hand in cpp2rust's style, not over its own output.
+- [ ] `scripts/build_aeneas.sh` takes the newest Aeneas, which broke the isqrt and
+  bisect proofs and every `verify rust-*` once. Pin it to a commit that passes.
 - [ ] `quant`: prove its postcondition for the hand-written model; today it is only
   tested.
 - [x] `rust-*`: run the Rust as the oracle, not only the C++ mirror.

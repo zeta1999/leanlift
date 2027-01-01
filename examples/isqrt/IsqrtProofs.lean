@@ -55,6 +55,7 @@ theorem isqrt_correct (n : Std.U32) :
         · scalar_tac           -- measure decreases
     · -- ¬ lo < hi : done lo, and lo = hi
       rename_i hge
+      simp only [Aeneas.Std.WP.spec_ok]
       refine ⟨hlo, ?_⟩
       have heq : lo.val = hi.val := by scalar_tac
       rw [heq]; exact hhi
