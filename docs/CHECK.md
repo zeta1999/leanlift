@@ -103,6 +103,8 @@ say otherwise. Its only automatic edges are those two, so name the month ends yo
 4. **Planted errors.** Small edits of the source, such as `<` for `<=`, 365 for 364, an update
    left out or `wrapping_` for `saturating_`, each built and run on the same inputs. The count says how much "equal on every input" is worth.
    Read the ones nobody noticed: either the edit can't matter, or an input is missing.
+   They run side by side, one per core and fewer when there is not enough free memory.
+   `LEANLIFT_JOBS=2` sets the number by hand.
 5. **Proofs.** `lean/CheckGate.lean`, compiled once by `src/gate.rs` and run in its own process, puts the compiled model and proofs
    (and libraries) through the kernel again and accepts a theorem only if it rests on `propext`,
    `Classical.choice` and `Quot.sound` at most, its statement uses a definition that `answer`

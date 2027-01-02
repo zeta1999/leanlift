@@ -9,6 +9,7 @@
 use crate::compare::{self, FloatCompare};
 use crate::domain::Inputs;
 use crate::examples::Example;
+use crate::jobs;
 use crate::leanrt::{self, Candidate, LeanEnv, Limited};
 use crate::oracle::Answers;
 use crate::report::Verdict;
@@ -251,7 +252,7 @@ pub fn run(
     let all = mutants(&src);
     let next = AtomicUsize::new(0);
     let fates: Mutex<Vec<Option<Result<Fate, String>>>> = Mutex::new(vec![None; all.len()]);
-    let threads = std::thread::available_parallelism().map_or(2, |n| n.get());
+    let threads = jobs::at_once(jobs::SMALL);
     std::thread::scope(|s| {
         for t in 0..threads {
             let (all, next, fates) = (&all, &next, &fates);
@@ -259,6 +260,10 @@ pub fn run(
                 let dir = work.join(format!("mutants-{t}"));
                 let _ = std::fs::create_dir_all(&dir);
                 loop {
+                    // The first thread never waits, so the work always ends.
+                    while t > 0 && next.load(Ordering::Relaxed) < all.len() && !jobs::room(jobs::SMALL) {
+                        std::thread::sleep(Duration::from_millis(200));
+                    }
                     let i = next.fetch_add(1, Ordering::Relaxed);
                     let Some(m) = all.get(i) else { break };
                     let fate = one(ex, m, lean_path, inputs, answers, float, limit, &dir);

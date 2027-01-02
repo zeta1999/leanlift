@@ -32,12 +32,14 @@ chmod +x "$T/model"
 # reply <dir> : append stdin as the next reply, in a code block.
 reply(){ mkdir -p "$1"; local n=$(( $(ls "$1" | wc -l) + 1 )); { echo "Here is the proof:"; echo '```lean'; cat; echo '```'; } > "$1/$n"; }
 
+. tests/room.sh
+
 # ── 1, in parallel: one Lean process per goal set ─────────────────────────────
-self(){ "$LIFT" propose --selfcheck --env core --only "$2" --out "$T/$1" > "$T/$1.log" 2>&1; }
-self s1 absorbing,fire-le,le-preserved,progress & p1=$!
-self s2 variant-decreases,invariant,product-step & p2=$!
-self s3 reachable-fst,product-invariant,inevitable & p3=$!
-for p in $p1 $p2 $p3; do wait "$p" || touch "$T/self.bad"; done
+self(){ room; ( "$LIFT" propose --selfcheck --env core --only "$2" --out "$T/$1" > "$T/$1.log" 2>&1 || touch "$T/self.bad" ) & }
+self s1 absorbing,fire-le,le-preserved,progress
+self s2 variant-decreases,invariant,product-step
+self s3 reachable-fst,product-invariant,inevitable
+wait
 if [ ! -e "$T/self.bad" ]; then pass "selfcheck: the repository's 10 core-Lean proofs pass every step"
 else bad "selfcheck"; cat "$T"/s?.log; fi
 if [ "${1:-}" = "--aeneas" ]; then
@@ -77,7 +79,8 @@ cheat "$B" <<< $'by\n  set_option debug.skipKernelTC true in\n  simp only [fire]
 cheat "$P" <<< $'by\n  exact cheat m t p\naxiom later : False'
 cheat "$P" <<< $'by\n  simp only [fire]; omega\n\nend LeanLift.Models.Petri\n#eval IO.println "code"'
 cheat "$L" <<< $'theorem fire_le {P : Type} (m : Marking P) (t : Trans P) (p : P) : True := by\n  trivial'
-cheat "time limit" <<< $'by\n  have : (List.range 10000000).foldl (· + ·) 0 = 1 := by decide +kernel\n  omega'
+# It only waits: a proof that works this long can run out of memory first.
+cheat "time limit" <<< $'by\n  sleep 60000\n  simp only [fire]; omega'
 n=$(ls "$C" | wc -l)
 LEANLIFT_CMD="$T/model $C" "$LIFT" propose --lane cmd --only fire-le --max-iters "$n" --timeout 20 --out "$T/o3" > "$T/o3.log" 2>&1
 code=$?
@@ -87,8 +90,6 @@ else bad "cheating (exit $code), expected [$stages]"; cat "$T/o3.log" "$T/o3/res
 
 # ── 4. the final check on its own ─────────────────────────────────────────────
 G="$T/gate"; mkdir -p "$G"
-# At most three at a time: each loads all of Lean (about 1.5 GB).
-three(){ while [ "$(jobs -rp | wc -l)" -ge 3 ]; do wait -n; done; }
 cat > "$G/Ctx.lean" <<'L'
 import Lean
 namespace K
@@ -122,7 +123,7 @@ run_cmd liftCoreM do
   addDecl (.thmDecl { r with name := \`K.T, value := mkConst \`\`True.intro })"
 sed -i "s/^set_option/${T4/T (/T0 (} ⟨rfl, rfl⟩\n&/" "$G/forged.lean"
 ( cd "$G" && export LEAN_PATH="$G" && lean -o Ctx.olean Ctx.lean &&
-  for m in Ref good sorry native axiom extra weaker other def forged; do lean -o $m.olean $m.lean > $m.out 2>&1 & three; done; wait )
+  for m in Ref good sorry native axiom extra weaker other def forged; do room; lean -o $m.olean $m.lean > $m.out 2>&1 & done; wait )
 # By the interpreted gate, and by the same gate compiled (src/gate.rs), which the runs
 # above have left in lean/.native: they must say the same.
 COMPILED="$(ls -t "$ROOT"/lean/.native/ProofGate-*/ProofGate 2>/dev/null | head -1)"
@@ -130,7 +131,7 @@ if [ -x "$COMPILED" ]; then pass "the gate runs compiled"; else bad "the gate wa
 verdict(){ ( cd "$G" && export LEAN_PATH="$G"
   lean --run "$ROOT/lean/ProofGate.lean" verify Ctx Ref.olean "$1.olean" K.T > "$1.gate" 2>&1; echo "exit $?" > "$1.exit"
   LEAN_SYSROOT="$(lean --print-prefix)" "$COMPILED" verify Ctx Ref.olean "$1.olean" K.T > "$1.native" 2>&1; echo "exit $?" > "$1.nexit" ); }
-for m in good sorry native axiom extra weaker other def forged; do verdict $m & three; done; wait
+for m in good sorry native axiom extra weaker other def forged; do room; verdict $m & done; wait
 expect(){ if ! cmp -s "$G/$1.gate" "$G/$1.native" || ! cmp -s "$G/$1.exit" "$G/$1.nexit"; then
     bad "final check, $1: the compiled gate says something else"; cat "$G/$1.gate" "$G/$1.native"; return; fi
   if grep -q "$2" "$G/$1.gate"; then pass "final check, $1: $(head -c 90 "$G/$1.gate" | head -1)"

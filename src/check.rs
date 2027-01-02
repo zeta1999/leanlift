@@ -16,6 +16,7 @@
 //! The verdict is TESTED, PROVED, both, or NEITHER, with what it does not cover.
 //! Nothing here relies on `lift verify` or `lift prove`.
 
+use crate::jobs;
 use crate::models::toml::{self, Value};
 use crate::propose::inside;
 use crate::vectors::{SplitMix64, SEED};
@@ -908,7 +909,7 @@ fn plant(spec: &Spec, im: &Impl, file: &str, input: &Path, want: &[String], work
         all.retain(|_| { i += 1; (i - 1) * MOST_EDITS / n != i * MOST_EDITS / n });
     }
     let (next, tally) = (AtomicUsize::new(0), Mutex::new((0, 0, Vec::new())));
-    let workers = std::thread::available_parallelism().map_or(2, |n| n.get());
+    let workers = jobs::at_once(jobs::SMALL);
     std::thread::scope(|s| {
         for w in 0..workers {
             let (next, tally, all, src, full, top) = (&next, &tally, &all, &src, &full, &top);
@@ -916,6 +917,10 @@ fn plant(spec: &Spec, im: &Impl, file: &str, input: &Path, want: &[String], work
                 let base = work.join(format!("planted-{w}"));
                 let Ok((dir, to)) = stand_in(top, &spec.dir, full, &base.join("project")) else { return };
                 loop {
+                    // The first worker never waits, so the work always ends.
+                    while w > 0 && next.load(Ordering::SeqCst) < all.len() && !jobs::room(jobs::SMALL) {
+                        std::thread::sleep(Duration::from_millis(200));
+                    }
                     let i = next.fetch_add(1, Ordering::SeqCst);
                     let Some(e) = all.get(i) else { break };
                     let _ = fs::write(&to, format!("{}{}{}", &src[..e.at.start], e.with, &src[e.at.end..]));

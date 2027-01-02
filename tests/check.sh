@@ -11,9 +11,10 @@ command -v lean >/dev/null 2>&1 || { echo "  SKIP  lift check (lean not on PATH)
 cargo build --release --quiet || { echo "build failed"; exit 1; }
 LIFT="$PWD/target/release/lift"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+. tests/room.sh
 # try NAME CODE TEXT FOLDER [FLAGS]: the exit code and a text in the output. Runs in the background.
 try(){ local n="$1" c="$2" t="$3" d="$4"; shift 4
-  while [ "$(jobs -rp | wc -l)" -ge "${JOBS:-3}" ]; do wait -n; done   # Lean takes 1 to 2 GB each
+  room
   ( "$LIFT" check "$@" "$d" > "$T/$n.log" 2>&1; r=$?
     # The interpreted gate and the compiled one (src/gate.rs) must agree on everything they print.
     if [ -n "${BOTH:-}" ]; then

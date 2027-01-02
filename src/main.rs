@@ -18,6 +18,7 @@ mod examples;
 mod frontend;
 mod gate;
 mod harness;
+mod jobs;
 mod lang;
 mod leanrt;
 mod loaded;
@@ -64,6 +65,9 @@ fn usage() -> ! {
         \x20     a model writes the proof, the Lean kernel decides (L3). See docs/PROPOSE.md.\n\
         \x20 lift check <folder>… | --guide <folder>…\n\
         \x20     real C++, CUDA, Rust or Go against one Lean definition: tested, proved, or neither. See docs/CHECK.md.\n\
+        \x20 lift jobs <MB> [--room]\n\
+        \x20     how many programs of that size fit in the free memory, at most one per core.\n\
+        \x20     --room: exit 1 when one more does not fit now.\n\
         \x20 lift model check <file> [--bound N] [--out <model-report.json>]\n\
         \x20     behavioural-model checker (M1); family auto-detected. See docs/PLAN-models.md.\n\
         \x20 lift fpga info <design.aria.json>\n\
@@ -172,6 +176,12 @@ fn main() {
         Some("prove") => {
             argv.remove(0);
             prove_cmd(argv);
+        }
+        // For the test scripts: how many programs of so many MB to run at once.
+        Some("jobs") => {
+            let Some(mb) = argv.get(1).and_then(|s| s.parse().ok()) else { usage() };
+            if argv.iter().any(|a| a == "--room") { exit(if jobs::room(mb) { 0 } else { 1 }); }
+            println!("{}", jobs::at_once(mb));
         }
         Some("check") => {
             argv.remove(0);

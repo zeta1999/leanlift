@@ -297,6 +297,7 @@ src/
   domain.rs     the input range each example is claimed for; its edges are tried first
   shrink.rs     a failing input made small, by rerunning both sides
   mutants.rs    lift mutants: one small error at a time, and how many the vectors catch
+  jobs.rs       how many programs to run at once: fewer when memory is short
   compare.rs    bit-exact comparator + divergence classifier + postconditions
   post.rs       the postconditions written in Lean, for the test and for the proof
   prove.rs      L3: assemble model + theorems, certify sorry-free
