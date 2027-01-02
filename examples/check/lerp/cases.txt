@@ -1,0 +1,4 @@
+# a b t. Extra inputs, written as people write them.
+# With floats this one gives 0.0 and not 1.0: the difference swallows b.
+1e17 1 1
+0.1 0.7 1

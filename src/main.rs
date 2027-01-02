@@ -11,6 +11,7 @@
 //! "LLM proposes, algorithm disposes" — the candidate here is hand-written, but
 //! the validation path is the real one the LLM/Aeneas front-ends plug into.
 
+mod check;
 mod compare;
 mod domain;
 mod examples;
@@ -23,6 +24,7 @@ mod mutants;
 mod post;
 mod oracle;
 mod oracle_sol;
+mod propose;
 mod prove;
 mod report;
 mod shrink;
@@ -56,6 +58,10 @@ fn usage() -> ! {
         \x20     vectors catch. Exit 1 below --min (default 95).\n\
         \x20 lift prove  <example> [--out <proof.json>]\n\
         \x20     discharge the example's proof obligation on the extracted model (L3, Aeneas only).\n\
+        \x20 lift propose [--list|--selfcheck] [--lane <name>] [--goals <goals.toml>] [--out <dir>]\n\
+        \x20     a model writes the proof, the Lean kernel decides (L3). See docs/PROPOSE.md.\n\
+        \x20 lift check <folder>… | --guide <folder>…\n\
+        \x20     real C++, CUDA, Rust or Go against one Lean definition: tested, proved, or neither. See docs/CHECK.md.\n\
         \x20 lift model check <file> [--bound N] [--out <model-report.json>]\n\
         \x20     behavioural-model checker (M1); family auto-detected. See docs/PLAN-models.md.\n\
         \x20 lift fpga info <design.aria.json>\n\
@@ -164,6 +170,14 @@ fn main() {
         Some("prove") => {
             argv.remove(0);
             prove_cmd(argv);
+        }
+        Some("check") => {
+            argv.remove(0);
+            check::main(argv);
+        }
+        Some("propose") => {
+            argv.remove(0);
+            propose::main(argv);
         }
         Some("model") => {
             argv.remove(0);

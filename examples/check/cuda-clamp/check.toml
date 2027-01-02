@@ -1,0 +1,63 @@
+name = "cuda-clamp"
+visibility = "public"
+repo = "github.com/zeta1999/leanlift"
+source = "a CUDA kernel: which thread writes which element, and what"
+model = "Clamp.lean"
+answer = "Clamp.answer"
+inputs = 20000
+proofs = "ClampProofs.lean"
+limits = [
+  "the card itself: the kernel is compiled as C++ and its threads run one after another",
+  "int overflow: the inputs stay far from it",
+]
+
+[[arg]]
+name = "n"
+type = "i32"
+min = 1
+max = 300
+
+[[arg]]
+name = "block"
+type = "i32"
+min = 1
+max = 64
+
+[[arg]]
+name = "element"
+type = "i32"
+min = 0
+max = 320
+
+[[arg]]
+name = "bias"
+type = "i32"
+min = -1000
+max = 1000
+
+[[arg]]
+name = "top"
+type = "i32"
+min = -500
+max = 9000
+
+[[impl]]
+name = "CUDA"
+lang = "cuda"
+src = ["worker.cu"]
+mutate = "clamp.cu"
+
+[[claim]]
+theorem = "Clamp.one_writer"
+example = "Clamp.one_writer_holds"
+says = "No two threads write the same element"
+
+[[claim]]
+theorem = "Clamp.in_bounds"
+example = "Clamp.in_bounds_holds"
+says = "No thread writes outside the n elements"
+
+[[claim]]
+theorem = "Clamp.all_written"
+example = "Clamp.all_written_holds"
+says = "Every one of the n elements is written"

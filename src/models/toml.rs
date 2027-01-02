@@ -115,7 +115,16 @@ pub fn parse(src: &str) -> Result<Doc, String> {
             .find('=')
             .ok_or_else(|| format!("line {ln}: expected `key = value`"))?;
         let key = line[..eq].trim().to_string();
-        let val = parse_value(line[eq + 1..].trim(), ln)?;
+        // An array may run over several lines, up to its `]`.
+        let mut rhs = line[eq + 1..].trim().to_string();
+        while rhs.starts_with('[') && !rhs.ends_with(']') {
+            n += 1;
+            let more = lines.get(n).ok_or_else(|| format!("line {ln}: expected `]` to close array"))?;
+            rhs.push(' ');
+            rhs.push_str(strip_comment(more).trim());
+            rhs.truncate(rhs.trim_end().len());
+        }
+        let val = parse_value(&rhs, ln)?;
         if key.is_empty() {
             return Err(format!("line {ln}: empty key"));
         }
@@ -172,7 +181,7 @@ fn parse_value(s: &str, ln: usize) -> Result<Value, String> {
             .strip_suffix(']')
             .ok_or_else(|| format!("line {ln}: expected `]` to close array"))?;
         let mut out = Vec::new();
-        for piece in inner.split(',') {
+        for piece in split_commas(inner) {
             let p = piece.trim();
             if p.is_empty() {
                 continue; // tolerate trailing comma / empty array
@@ -185,6 +194,24 @@ fn parse_value(s: &str, ln: usize) -> Result<Value, String> {
     }
 }
 
+/// Split at the commas that are not inside quotes.
+fn split_commas(s: &str) -> Vec<&str> {
+    let (mut out, mut from, mut quote) = (Vec::new(), 0, None);
+    for (i, c) in s.char_indices() {
+        match (quote, c) {
+            (None, '"' | '\'') => quote = Some(c),
+            (Some(q), _) if c == q => quote = None,
+            (None, ',') => {
+                out.push(&s[from..i]);
+                from = i + 1;
+            }
+            _ => {}
+        }
+    }
+    out.push(&s[from..]);
+    out
+}
+
 /// Strip matching surrounding quotes; a bare token is taken verbatim.
 fn unquote(s: &str, ln: usize) -> Result<String, String> {
     let b = s.as_bytes();
@@ -194,5 +221,19 @@ fn unquote(s: &str, ln: usize) -> Result<String, String> {
         Err(format!("line {ln}: unbalanced quote in `{s}`"))
     } else {
         Ok(s.to_string())
+    }
+}
+
+#[cfg(test)]
+mod array_tests {
+    use super::*;
+
+    #[test]
+    fn arrays_keep_commas_in_quotes_and_run_over_lines() {
+        let d = parse("a = [\"x, y\", z]\nb = [  # note\n  \"1\",\n  \"it's, 2\", # note\n]\nc = k\n").unwrap();
+        assert_eq!(d.scalar("a").unwrap().as_arr("a").unwrap(), ["x, y", "z"]);
+        assert_eq!(d.scalar("b").unwrap().as_arr("b").unwrap(), ["1", "it's, 2"]);
+        assert_eq!(d.scalar("c").unwrap().as_str("c").unwrap(), "k");
+        assert!(parse("a = [1,\n2").is_err());
     }
 }

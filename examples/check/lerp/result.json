@@ -1,0 +1,17 @@
+{
+  "name": "lerp",
+  "visibility": "public",
+  "repo": "github.com/zeta1999/leanlift",
+  "fingerprint": "04af3f6df1e3c61c",
+  "verdict": "TESTED and PROVED",
+  "inputs": 20000,
+  "code": ["C++: equal on all 20000 inputs"],
+  "planted_errors": [
+    {"file": "lerp.hpp", "planted": 3, "noticed": 3, "unnoticed": []}
+  ],
+  "claims": [
+    {"theorem": "Lerp.between", "accepted": true, "says": "For a at most b and t from 0 to 1, the point lies between a and b", "covers": "exact arithmetic; the floats are tested, not proved", "about": "Lerp.lerp", "verdict": "ok", "statement": "∀ (a b t : Rat), a ≤ b → 0 ≤ t → t ≤ 1 → a ≤ Lerp.lerp a b t ∧ Lerp.lerp a b t ≤ b"},
+    {"theorem": "Lerp.reaches_the_end", "accepted": true, "says": "At t = 1 the point is b", "covers": "exact arithmetic only: with floats it is false for some inputs", "about": "Lerp.lerp", "verdict": "ok", "statement": "∀ (a b : Rat), Lerp.lerp a b 1 = b"}
+  ],
+  "not_shown": ["that the float answer lies between the ends, or reaches b at t = 1: it need not", "a build that fuses a multiply and an add (-march with FMA, or an ARM compiler's default)"]
+}

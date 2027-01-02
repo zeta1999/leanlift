@@ -15,6 +15,10 @@ pub struct ProofReport {
     pub sorry_free: bool,
 }
 
+/// What the engine puts in front of an extracted def and its proof fragment.
+pub const AENEAS_HEADER: &str =
+    "import Aeneas\nopen Aeneas Aeneas.Std Result ControlFlow Error\n\nnamespace kernel\n";
+
 /// Assemble `import Aeneas … namespace kernel <def> <fragment> end kernel`, run
 /// it via `lake env lean` from Aeneas's built Lean backend, and inspect the
 /// `#print axioms` output for `sorryAx`.
@@ -33,9 +37,7 @@ pub fn prove_aeneas(
     let frag = frag + &axiom_audit(&tag);
 
     let file = work_dir.join("Proofs.lean");
-    let content = format!(
-        "import Aeneas\nopen Aeneas Aeneas.Std Result ControlFlow Error\n\nnamespace kernel\n{def}\n\n{frag}\nend kernel\n"
-    );
+    let content = format!("{AENEAS_HEADER}{def}\n\n{frag}\nend kernel\n");
     std::fs::write(&file, content).map_err(|e| format!("cannot write proof file: {e}"))?;
 
     let out = Command::new("lake")

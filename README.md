@@ -99,6 +99,10 @@ Responses are content-addressed under `.leanlift-cache/`, keyed by lane + prompt
 so reruns don't re-query. See [`SKILL.md`](./SKILL.md) for the portable skill the
 lanes follow.
 
+The same lanes can also write **proofs**: `lift propose` removes a theorem's proof, asks a
+model for a new one, and accepts it only if the Lean kernel does. Goals are labelled public or
+private, and private ones stay outside this repository. See [`docs/PROPOSE.md`](docs/PROPOSE.md).
+
 The `lh` lane is **optional** — le-harnais is a separate (closed-source) tool. leanlift has **no
 build dependency** on it: the lane is a runtime shell-out that self-skips when `lh` isn't installed,
 so a le-harnais-free checkout builds and runs identically. It's the "pluggable LLM client" mode
@@ -191,6 +195,17 @@ gate. The engine lists the axioms of every theorem itself, whether or not the pr
 file prints them, and accepts those three only: a `sorry`, an `axiom` of the proof's
 own or `native_decide` is refused ([`tests/prove_gate.sh`](tests/prove_gate.sh)). (Float kernels stay at L1: native `Float` is `@[extern]`, opaque to the
 kernel; a certified rounding-bound track is in [`docs/float-formats.md`](docs/float-formats.md).)
+
+## Your own code: `lift check` and the `lean-check` skill
+
+`lift check <folder>` compares real C++, CUDA, Rust or Go with one Lean definition, plants
+errors to see what the inputs would miss, and lets the kernel judge theorems about that same
+definition. It answers TESTED, PROVED or NEITHER, with what is not shown. The folder can be
+anywhere; private code stays outside this checkout. See [`docs/CHECK.md`](docs/CHECK.md), and
+[`docs/EXAMPLES.md`](docs/EXAMPLES.md) for every example, its source and how far it is proved.
+
+[`skills/lean-check`](skills/lean-check/SKILL.md) is the same as instructions for a coding
+agent: give it that folder as a skill, and it checks the code it writes.
 
 ## Behavioural models (`lift model`)
 

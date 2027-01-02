@@ -1,0 +1,100 @@
+name = "token-bucket"
+visibility = "public"
+repo = "github.com/zeta1999/leanlift"
+source = "a rate limiter with state in Rust: a new bucket and three calls in a row"
+model = "Bucket.lean"
+answer = "Bucket.answer"
+returns = "u64"
+inputs = 20000
+proofs = "BucketProofs.lean"
+cases = "cases.txt"
+limits = [
+  "sequences longer than three calls were not run: for those the theorems speak of the model, which was compared with the code on three",
+  "sharing one bucket between threads: take needs &mut, so a lock around it is the caller's",
+  "where now_ms comes from: a clock that jumps back and forth refills again for time it repeats",
+]
+
+[[arg]]
+name = "capacity"
+type = "u64"
+edges = ["3", "10", "100", "4294967296"]
+
+[[arg]]
+name = "refill"
+type = "u64"
+edges = ["3", "10", "4294967296"]
+
+[[arg]]
+name = "t1"
+type = "u64"
+edges = ["3", "10", "11", "1000", "4294967296"]
+
+[[arg]]
+name = "w1"
+type = "u64"
+edges = ["3", "10", "100"]
+
+[[arg]]
+name = "t2"
+type = "u64"
+edges = ["3", "10", "11", "1000", "4294967296"]
+
+[[arg]]
+name = "w2"
+type = "u64"
+edges = ["3", "10", "100"]
+
+[[arg]]
+name = "t3"
+type = "u64"
+edges = ["3", "10", "11", "1000", "4294967296"]
+
+[[arg]]
+name = "w3"
+type = "u64"
+edges = ["3", "10", "100"]
+
+[[arg]]
+name = "show"
+type = "bool"
+
+[[impl]]
+name = "Rust"
+lang = "rust"
+src = ["bucket.rs", "driver.rs"]
+call = "three_calls"
+mutate = "bucket.rs"
+
+[[claim]]
+theorem = "Bucket.refill_exact"
+example = "Bucket.refill_exact_holds"
+says = "Before granting, the level is exactly the smaller of capacity and (old level + refill x milliseconds gone by), for every u64: overflow never changes it"
+
+[[claim]]
+theorem = "Bucket.within_capacity"
+example = "Bucket.within_capacity_holds"
+says = "After any number of calls on a new bucket, with any times and wishes, the level is between 0 and capacity"
+
+[[claim]]
+theorem = "Bucket.all_or_nothing"
+says = "A call takes all of want and says true when the refilled level covers it; otherwise it takes nothing and says false"
+
+[[claim]]
+theorem = "Bucket.backwards"
+example = "Bucket.backwards_holds"
+says = "A clock that stands still or goes back brings no tokens, and the next call counts from the new time"
+
+[[claim]]
+theorem = "Bucket.rate_limit"
+example = "Bucket.rate_limit_holds"
+says = "Over any stretch of calls, the tokens granted are at most capacity + refill x the time gone forward since the first of them, with backward jumps counted as 0"
+
+[[claim]]
+theorem = "Bucket.rate_limit_steady"
+example = "Bucket.rate_limit_steady_holds"
+says = "If the clock never goes back, the tokens granted over a stretch are at most capacity + refill x (last time - first time)"
+
+[[claim]]
+theorem = "Bucket.any_start"
+example = "Bucket.any_start_holds"
+says = "The time a new bucket starts with changes nothing, because it starts full"
