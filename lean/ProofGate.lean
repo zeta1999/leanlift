@@ -3,13 +3,16 @@
 
   A model writes a proof body; this program decides whether it counts. It runs in
   its own process and never elaborates the model's text, so nothing in that text
-  can change the verdict. Two commands:
+  can change the verdict. Three commands:
 
     parse  <ctxModule> <scope.lean> <body.txt>
         Before elaboration. The body must parse as ONE term, to the end of the
         input, so it cannot close the theorem and open another command. The
         syntax tree is then walked for tokens that are never allowed (`sorry`,
         `native_decide`, `run_tac`, …). Comments and strings are not tokens.
+
+    parser <ctxModule> <scope.lean>
+        `parse` for each body file named on stdin, with the context loaded once.
 
     verify <ctxModule> <ref.olean> <prop.olean> <theorem>
         After elaboration. `ref.olean` holds the theorem as the repository states
@@ -77,14 +80,31 @@ def scopeEnv (ctx : Name) (scope : String) : IO Environment := do
     throw <| IO.userError "the scope commands did not elaborate"
   return s.commandState.env
 
-def parse (ctx : Name) (scopeFile bodyFile : String) : IO UInt32 := do
-  let env ← scopeEnv ctx (← IO.FS.readFile scopeFile)
+def parseIn (env : Environment) (bodyFile : String) : IO UInt32 := do
   match Parser.runParserCategory env `term (← IO.FS.readFile bodyFile) "proof" with
   | .error e => reject s!"parse: the proof is not one complete term: {e}"
   | .ok stx =>
     match findBanned stx with
     | some w => reject s!"banned: `{w}` is not allowed in a proof"
     | none => IO.println "GATE ok"; return 0
+
+def parse (ctx : Name) (scopeFile bodyFile : String) : IO UInt32 := do
+  parseIn (← scopeEnv ctx (← IO.FS.readFile scopeFile)) bodyFile
+
+/-- `parse` for every line `<number> <body file>` on stdin, loading the context once; `DONE
+    <number>` ends each answer. Like `parse` it never
+    elaborates a body, so one body cannot change what is said about the next. -/
+def parser (ctx : Name) (scopeFile : String) : IO UInt32 := do
+  let env ← scopeEnv ctx (← IO.FS.readFile scopeFile)
+  let (i, o) := (← IO.getStdin, ← IO.getStdout)
+  repeat
+    let line := (← i.getLine).trimAscii.toString
+    if line.isEmpty then break
+    let (n, body) := (line.takeWhile (· ≠ ' ') |>.toString, (line.dropWhile (· ≠ ' ') |>.drop 1).toString)
+    discard <| parseIn env body
+    o.putStrLn s!"DONE {n}"
+    o.flush
+  return 0
 
 abbrev ConstMap := Std.HashMap Name ConstantInfo
 
@@ -164,5 +184,6 @@ unsafe def main (args : List String) : IO UInt32 := do
   initSearchPath (← findSysroot)
   match args with
   | ["parse", ctx, scope, body] => ProofGate.parse ctx.toName scope body
+  | ["parser", ctx, scope] => ProofGate.parser ctx.toName scope
   | ["verify", ctx, ref, prop, thm] => ProofGate.verify ctx.toName ref prop thm.toName
-  | _ => IO.eprintln "usage: ProofGate parse|verify …"; return 2
+  | _ => IO.eprintln "usage: ProofGate parse|parser|verify …"; return 2

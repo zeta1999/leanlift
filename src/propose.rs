@@ -16,12 +16,16 @@
 //! and so does everything written about them. See docs/PROPOSE.md.
 
 use crate::frontend;
+use crate::gate::{self, Native};
 use crate::harness::{self, Lane};
+use crate::loaded::{Loaded, Said};
 use crate::models::toml;
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{exit, Command, Stdio};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 // ─── Goals ──────────────────────────────────────────────────────────────────
@@ -432,47 +436,91 @@ impl Stage {
 /// How to start Lean, and where its modules are.
 #[derive(Clone)]
 pub struct LeanCmd {
-    /// `["lean"]`, or `["lake", "env", "lean"]`.
+    /// `["lean"]`, or `["lake", "env", "lean"]` if asking Lake once did not work.
     argv: Vec<String>,
+    /// What `lake env` sets, with [`HERE`] for the goal's folder.
+    vars: Vec<(String, String)>,
     /// Directory to start it in (Aeneas's `backends/lean`, which pins the toolchain).
     cwd: Option<PathBuf>,
     gate: PathBuf,
+    /// The gate as a program; `None` interprets it.
+    native: Option<Native>,
+    /// `lean/Rehearse.lean` as a program; `None` does without.
+    rehearse: Option<Native>,
     timeout: Duration,
     /// Command prefix for the one step that elaborates a model's text.
     sandbox: Vec<String>,
 }
 
+/// Stands for a goal's folder in what Lake is asked.
+const HERE: &str = "/leanlift-goal-folder";
+
+/// The environment `lake env` gives a program in `cwd`. Lake reads the configuration of
+/// every package each time, about as long as a check takes, so it is asked once.
+fn lake_env(cwd: &Path) -> Option<&'static Vec<(String, String)>> {
+    static VARS: OnceLock<Option<Vec<(String, String)>>> = OnceLock::new();
+    VARS.get_or_init(|| {
+        let out = Command::new("lake").args(["env", "env", "-0"]).current_dir(cwd).env("LEAN_PATH", HERE)
+            .stdin(Stdio::null()).output().ok().filter(|o| o.status.success())?;
+        let text = String::from_utf8(out.stdout).ok()?;
+        let vars: Vec<(String, String)> = text.split('\0').filter_map(|l| l.split_once('='))
+            .filter(|(k, v)| std::env::var(k).ok().as_deref() != Some(*v))
+            .map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        let has = |k: &str, part: &str| vars.iter().any(|(n, v)| n == k && v.contains(part));
+        (has("LEAN_PATH", HERE) && has("LEAN", "")).then_some(vars)
+    }).as_ref()
+}
+
 impl LeanCmd {
     fn new(env: &Env, gate: &Path, timeout: Duration) -> Result<LeanCmd, String> {
         let words = |s: &str| s.split_whitespace().map(str::to_string).collect::<Vec<_>>();
-        Ok(LeanCmd {
-            argv: words(if *env == Env::Core { "lean" } else { "lake env lean" }),
-            cwd: (*env != Env::Core).then(|| frontend::aeneas_install().join("backends/lean")),
-            gate: gate.canonicalize().map_err(|e| format!("{}: {e}", gate.display()))?,
-            timeout,
-            sandbox: words(&std::env::var("LEANLIFT_SANDBOX").unwrap_or_default()),
-        })
+        let cwd = (*env != Env::Core).then(|| frontend::aeneas_install().join("backends/lean"));
+        let vars = cwd.as_deref().and_then(lake_env).cloned().unwrap_or_default();
+        let argv = match (env, vars.iter().find(|(k, _)| k == "LEAN")) {
+            (Env::Core, _) => words("lean"),
+            (_, Some((_, lean))) => vec![lean.clone()],
+            _ => words("lake env lean"),
+        };
+        let gate = gate.canonicalize().map_err(|e| format!("{}: {e}", gate.display()))?;
+        let start = || {
+            let mut c = Command::new(&argv[0]);
+            c.args(&argv[1..]).current_dir(cwd.as_deref().unwrap_or(Path::new(".")));
+            c
+        };
+        let native = gate::native(&gate, &[], &start);
+        let rehearse = native.as_ref().and_then(|_| gate::native(&gate.with_file_name("Rehearse.lean"), &[], &start));
+        Ok(LeanCmd { argv, vars, cwd, gate, native, rehearse, timeout, sandbox: words(&std::env::var("LEANLIFT_SANDBOX").unwrap_or_default()) })
     }
 
     /// Run Lean; `Ok(None)` means it ran out of time and was killed.
     fn run(&self, dir: &Path, sandbox: bool, args: &[&str]) -> Result<Option<(i32, String)>, String> {
-        use std::os::unix::process::CommandExt;
         let prefix: &[String] = if sandbox { &self.sandbox } else { &[] };
-        let argv: Vec<&str> =
-            prefix.iter().chain(&self.argv).map(String::as_str).chain(args.iter().copied()).collect();
+        let mut c = Command::new(prefix.iter().chain(&self.argv).next().unwrap());
+        c.args(prefix.iter().chain(&self.argv).skip(1)).args(args);
+        self.finish(c, dir)
+    }
+
+    /// The folder and environment of everything that is started for a goal.
+    fn place(&self, c: &mut Command, dir: &Path) {
+        let here = dir.to_string_lossy();
+        c.current_dir(self.cwd.as_deref().unwrap_or(dir))
+            .env("LEAN_PATH", dir)
+            .envs(self.vars.iter().map(|(k, v)| (k, v.replace(HERE, &here))));
+    }
+
+    fn finish(&self, mut c: Command, dir: &Path) -> Result<Option<(i32, String)>, String> {
+        use std::os::unix::process::CommandExt;
         let log = dir.join("lean.out");
         let out = fs::File::create(&log).map_err(|e| format!("{}: {e}", log.display()))?;
         let err = out.try_clone().map_err(|e| e.to_string())?;
-        let mut child = Command::new(argv[0])
-            .args(&argv[1..])
-            .current_dir(self.cwd.as_deref().unwrap_or(dir))
-            .env("LEAN_PATH", dir)
+        self.place(&mut c, dir);
+        let mut child = c
             .stdin(Stdio::null())
             .stdout(out)
             .stderr(err)
             .process_group(0) // so that `lake env`'s own child dies with it
             .spawn()
-            .map_err(|e| format!("cannot start `{}`: {e}", argv[0]))?;
+            .map_err(|e| format!("cannot start {:?}: {e}", c.get_program()))?;
         let start = Instant::now();
         loop {
             if let Some(st) = child.try_wait().map_err(|e| e.to_string())? {
@@ -484,33 +532,53 @@ impl LeanCmd {
                 let _ = child.wait();
                 return Ok(None);
             }
-            std::thread::sleep(Duration::from_millis(20));
+            std::thread::sleep(Duration::from_millis(5));
         }
     }
 
     fn gate(&self, dir: &Path, args: &[&str]) -> Result<Result<String, String>, String> {
-        let gate = self.gate.to_string_lossy().into_owned();
-        let mut all = vec!["--run", gate.as_str()];
-        all.extend(args);
-        let Some((code, text)) = self.run(dir, false, &all)? else {
+        let ran = match &self.native {
+            Some(n) => {
+                let mut c = n.command();
+                c.args(args);
+                self.finish(c, dir)?
+            }
+            None => {
+                let gate = self.gate.to_string_lossy();
+                self.run(dir, false, &[&["--run", &gate], args].concat())?
+            }
+        };
+        let Some((code, text)) = ran else {
             return Ok(Err(format!("time: the check was stopped after {} seconds", self.timeout.as_secs())));
         };
-        for l in text.lines() {
-            if let Some(ok) = l.strip_prefix("GATE ok") {
-                return Ok(Ok(ok.trim().to_string()));
-            }
-        }
-        match text.find("GATE reject ") {
-            Some(i) => Ok(Err(text[i + "GATE reject ".len()..].trim().to_string())),
-            None => Err(format!("the proof check failed to run (exit {code}):\n{text}")),
-        }
+        gate_says(&text).ok_or_else(|| format!("the proof check failed to run (exit {code}):\n{text}"))
     }
+}
+
+fn gate_says(text: &str) -> Option<Result<String, String>> {
+    if let Some(ok) = text.lines().find_map(|l| l.strip_prefix("GATE ok")) {
+        return Some(Ok(ok.trim().to_string()));
+    }
+    let i = text.find("GATE reject ")?;
+    Some(Err(text[i + "GATE reject ".len()..].trim().to_string()))
+}
+
+/// The programs that have this goal's context loaded. They save the import, which is most
+/// of an attempt when the context brings Mathlib. Neither can accept a proof.
+#[derive(Default)]
+struct Kept {
+    /// `ProofGate parser`, which never elaborates a model's text.
+    parser: Option<Loaded>,
+    /// `Rehearse`, which does, in the sandbox if there is one.
+    rehearse: Option<Loaded>,
 }
 
 /// A goal with its context compiled, ready for attempts.
 pub struct Ready {
     dir: PathBuf,
     lean: LeanCmd,
+    /// `None`: there is one attempt and it should pass, so loading would not pay.
+    kept: Option<RefCell<Kept>>,
     scope: String,
     full_name: String,
     split: Split,
@@ -522,7 +590,7 @@ const CTX: &str = "LeanLiftCtx";
 
 impl Ready {
     /// `text` is the whole source: for an Aeneas goal, header + extracted def + fragment.
-    fn new(goal: &Goal, text: &str, dir: &Path, lean: LeanCmd) -> Result<Ready, String> {
+    fn new(goal: &Goal, text: &str, dir: &Path, lean: LeanCmd, keep: bool) -> Result<Ready, String> {
         let split = split_theorem(text, &goal.theorem)?;
         fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         let dir = dir.canonicalize().map_err(|e| e.to_string())?;
@@ -530,14 +598,53 @@ impl Ready {
         let first = first_prompt(&goal.env, &hide_proofs(&split.context), &split);
         let full_name =
             if ns.is_empty() { goal.theorem.clone() } else { format!("{ns}.{}", goal.theorem) };
-        let r = Ready { dir, lean, scope, full_name, split, first };
+        let kept = keep.then(RefCell::default);
+        let r = Ready { dir, lean, kept, scope, full_name, split, first };
         r.write("prompt.txt", &r.first)?;
         r.write(&format!("{CTX}.lean"), &r.split.context)?;
         r.compile(CTX, "the context")?;
         r.write("Scope.lean", &r.scope)?;
         r.write("Ref.lean", &r.file("by sorry"))?;
+        r.load();
         r.compile("Ref", "the statement")?;
         Ok(r)
+    }
+
+    /// Start the kept programs that are not running; they load while other work goes on.
+    fn load(&self) {
+        let (Some(kept), Some(gate)) = (&self.kept, &self.lean.native) else { return };
+        let mut kept = kept.borrow_mut();
+        if kept.parser.is_none() {
+            let mut c = gate.command();
+            c.args(["parser", CTX, &self.path("Scope.lean")]);
+            self.lean.place(&mut c, &self.dir);
+            kept.parser = Loaded::start(c);
+        }
+        if let (None, Some(n)) = (&kept.rehearse, &self.lean.rehearse) {
+            let mut c = n.command_after(&self.lean.sandbox);
+            c.arg(CTX);
+            self.lean.place(&mut c, &self.dir);
+            kept.rehearse = Loaded::start(c);
+        }
+    }
+
+    /// What the loaded parser says about `body`. `None`: ask a new one.
+    fn parse_loaded(&self, body: &str) -> Option<Result<String, String>> {
+        let mut kept = self.kept.as_ref()?.borrow_mut();
+        let said = kept.parser.as_mut()?.ask(body, self.lean.timeout);
+        let Said::Done(text, _) = said else { kept.parser = None; return None };
+        gate_says(&text)
+    }
+
+    /// Why the loaded Lean refuses `src`. `None`: it does not, or could not be asked.
+    fn refused_loaded(&self, src: &str) -> Option<(Stage, String)> {
+        let mut kept = self.kept.as_ref()?.borrow_mut();
+        match kept.rehearse.as_mut()?.ask(src, self.lean.timeout) {
+            Said::Done(_, v) if v == "ok" => None,
+            Said::Done(_, v) if v == "errors" => Some((Stage::Elaborate, fs::read_to_string(format!("{src}.said")).ok()?)),
+            Said::TimedOut => { kept.rehearse = None; Some((Stage::Timeout, String::new())) }
+            _ => { kept.rehearse = None; None }
+        }
     }
 
     fn path(&self, f: &str) -> String {
@@ -568,7 +675,12 @@ impl Ready {
     fn check(&self, proof: &str) -> Result<(Stage, String), String> {
         self.write("body.txt", proof)?;
         let (scope, body) = (self.path("Scope.lean"), self.path("body.txt"));
-        if let Err(why) = self.lean.gate(&self.dir, &["parse", CTX, &scope, &body])? {
+        self.load();
+        let parsed = match self.parse_loaded(&body) {
+            Some(r) => r,
+            None => self.lean.gate(&self.dir, &["parse", CTX, &scope, &body])?,
+        };
+        if let Err(why) = parsed {
             let stage = if why.starts_with("banned:") { Stage::Banned } else { Stage::Parse };
             return Ok((stage, why));
         }
@@ -576,16 +688,25 @@ impl Ready {
         self.write("Prop.lean", &text)?;
         let (olean, src) = (self.path("Prop.olean"), self.path("Prop.lean"));
         let _ = fs::remove_file(&olean); // never verify an earlier attempt's result
-        match self.lean.run(&self.dir, true, &["-R", &self.path(""), "-o", &olean, &src])? {
-            None => {
+        // The loaded Lean can only refuse. What it lets through starts again from nothing.
+        let refused = match self.refused_loaded(&src) {
+            Some(r) => Some(r),
+            None => match self.lean.run(&self.dir, true, &["-R", &self.path(""), "-o", &olean, &src])? {
+                None => Some((Stage::Timeout, String::new())),
+                Some((0, _)) => None,
+                Some((_, out)) => Some((Stage::Elaborate, out)),
+            },
+        };
+        match refused {
+            Some((Stage::Timeout, _)) => {
                 let s = self.lean.timeout.as_secs();
                 return Ok((Stage::Timeout, format!("Lean was stopped after {s} seconds.")));
             }
-            Some((0, _)) => {}
-            Some((_, out)) => {
+            Some((stage, out)) => {
                 let before = text[..text.len() - proof.len() - 1].lines().count();
-                return Ok((Stage::Elaborate, lean_errors(&out, &src, before)));
+                return Ok((stage, lean_errors(&out, &src, before)));
             }
+            None => {}
         }
         let r = self.path("Ref.olean");
         Ok(match self.lean.gate(&self.dir, &["verify", CTX, &r, &olean, &self.full_name])? {
@@ -945,7 +1066,7 @@ fn run(o: &Opts) -> Result<i32, String> {
         let dir = o.out.join("goals").join(&g.id);
         let ready = source_text(g, &o.out, &mut extracted).and_then(|text| {
             let lean = LeanCmd::new(&g.env, &checkout.join(GATE), Duration::from_secs(o.timeout))?;
-            Ready::new(g, &text, &dir, lean)
+            Ready::new(g, &text, &dir, lean, !o.selfcheck)
         });
         for repeat in 1..=if o.selfcheck { 1 } else { o.repeats } {
             let start = if repeat == 1 { start } else { Instant::now() };

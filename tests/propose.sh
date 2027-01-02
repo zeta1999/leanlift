@@ -123,9 +123,17 @@ run_cmd liftCoreM do
 sed -i "s/^set_option/${T4/T (/T0 (} ⟨rfl, rfl⟩\n&/" "$G/forged.lean"
 ( cd "$G" && export LEAN_PATH="$G" && lean -o Ctx.olean Ctx.lean &&
   for m in Ref good sorry native axiom extra weaker other def forged; do lean -o $m.olean $m.lean > $m.out 2>&1 & three; done; wait )
-verdict(){ ( cd "$G" && LEAN_PATH="$G" lean --run "$ROOT/lean/ProofGate.lean" verify Ctx Ref.olean "$1.olean" K.T > "$1.gate" 2>&1 ); }
+# By the interpreted gate, and by the same gate compiled (src/gate.rs), which the runs
+# above have left in lean/.native: they must say the same.
+COMPILED="$(ls -t "$ROOT"/lean/.native/ProofGate-*/ProofGate 2>/dev/null | head -1)"
+if [ -x "$COMPILED" ]; then pass "the gate runs compiled"; else bad "the gate was not compiled"; cat "$T/s1.log"; fi
+verdict(){ ( cd "$G" && export LEAN_PATH="$G"
+  lean --run "$ROOT/lean/ProofGate.lean" verify Ctx Ref.olean "$1.olean" K.T > "$1.gate" 2>&1; echo "exit $?" > "$1.exit"
+  LEAN_SYSROOT="$(lean --print-prefix)" "$COMPILED" verify Ctx Ref.olean "$1.olean" K.T > "$1.native" 2>&1; echo "exit $?" > "$1.nexit" ); }
 for m in good sorry native axiom extra weaker other def forged; do verdict $m & three; done; wait
-expect(){ if grep -q "$2" "$G/$1.gate"; then pass "final check, $1: $(head -c 90 "$G/$1.gate" | head -1)"
+expect(){ if ! cmp -s "$G/$1.gate" "$G/$1.native" || ! cmp -s "$G/$1.exit" "$G/$1.nexit"; then
+    bad "final check, $1: the compiled gate says something else"; cat "$G/$1.gate" "$G/$1.native"; return; fi
+  if grep -q "$2" "$G/$1.gate"; then pass "final check, $1: $(head -c 90 "$G/$1.gate" | head -1)"
   else bad "final check, $1: expected $2"; cat "$G/$1.out" "$G/$1.gate"; fi; }
 expect good   '^GATE ok'
 expect sorry  '^GATE reject axioms: .*sorryAx'
