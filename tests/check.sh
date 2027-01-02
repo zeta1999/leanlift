@@ -15,6 +15,11 @@ T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 try(){ local n="$1" c="$2" t="$3" d="$4"; shift 4
   while [ "$(jobs -rp | wc -l)" -ge "${JOBS:-3}" ]; do wait -n; done   # Lean takes 1 to 2 GB each
   ( "$LIFT" check "$@" "$d" > "$T/$n.log" 2>&1; r=$?
+    # The interpreted gate and the compiled one (src/gate.rs) must agree on everything they print.
+    if [ -n "${BOTH:-}" ]; then
+      LEANLIFT_GATE=interpreted "$LIFT" check "$@" --no-save "$d" > "$T/$n.int" 2>&1; echo "exit $?" >> "$T/$n.int"
+      { grep -v '^  compiling ' "$T/$n.log"; echo "exit $r"; } | cmp -s - "$T/$n.int" || { echo "the two gates differ" >> "$T/$n.log"; cat "$T/$n.int" >> "$T/$n.log"; r=differ; }
+    fi
     if [ "$r" = "$c" ] && grep -qF -- "$t" "$T/$n.log"; then printf '  \033[32mPASS\033[0m  %s\n' "$n"
     else printf '  \033[31mFAIL\033[0m  %s (exit %s, wanted %s and "%s")\n' "$n" "$r" "$c" "$t"; sed 's/^/        /' "$T/$n.log" | head -20; touch "$T/failed"; fi ) & }
 # a copy of an example to spoil
@@ -28,7 +33,7 @@ solo(){ copy midpoint "$1"; awk '/^\[\[impl\]\]/{b=$0; getline; on=($0 ~ /C\+\+/
 if command -v go >/dev/null && command -v rustc >/dev/null; then
   copy midpoint mid; try "three languages, one model" 0 "TESTED and PROVED" "$T/mid" --no-planting
 fi
-copy lerp lerp;       try "floats" 0 "3 of 3 planted errors" "$T/lerp"
+copy lerp lerp;       BOTH=1 try "floats" 0 "3 of 3 planted errors" "$T/lerp"
 copy cuda-clamp cuda; try "a CUDA kernel" 0 "TESTED and PROVED" "$T/cuda" --no-planting
 
 solo away; mkdir "$T/project"; mv "$T/away/midpoint.hpp" "$T/project/"; sed -i.bak 's|"midpoint.hpp"|"../project/midpoint.hpp"|' "$T/away/check.toml"
@@ -52,7 +57,7 @@ try "a write past the end" 1 "" "$T/past" --no-planting
 
 # cheat NAME TEXT: stdin replaces the proof file's theorem
 cheat(){ solo "$1"; { echo 'import Midpoint'; echo 'import LeanLift.Claim'; echo 'namespace Midpoint'; cat; echo 'end Midpoint'; } > "$T/$1/MidpointProofs.lean"
-  try "$1" 1 "$2" "$T/$1" --no-planting; }
+  BOTH=1 try "$1" 1 "$2" "$T/$1" --no-planting; }
 ST='theorem exact_middle (a b : Int) (ha : 0 ≤ a) (ha2 : a < 2^32) (hb : 0 ≤ b) (hb2 : b < 2^32) : midpoint a b = (a + b) / 2'
 HOLDS='theorem exact_middle_holds : not_vacuous% exact_middle := fun h => h 3 4 (by decide) (by decide) (by decide) (by decide)'
 cheat unfinished "rests on \`sorry\`" <<< "$ST := by sorry

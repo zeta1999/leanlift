@@ -1007,7 +1007,13 @@ fn judge(spec: &Spec, lean: &Lean, answer: &str) -> Result<(bool, Vec<Judged>), 
     let mut c = lean.command();
     let mut modules = Vec::new();
     for f in spec.libs.iter().chain([&spec.model, &spec.proofs.clone().unwrap()]) { modules.push(stem(f)?.to_string()); }
-    c.arg("--run").arg(&lean.gate).args([answer, &modules.join(",")]);
+    if let Some(n) = crate::gate::native(&lean.gate, &["LeanLift/Claim.lean"], &|| lean.command()) {
+        c = n.command();
+        c.env("LEAN_PATH", &lean.path).current_dir(&lean.work);
+    } else {
+        c.arg("--run").arg(&lean.gate);
+    }
+    c.args([answer, &modules.join(",")]);
     for k in &spec.claims {
         c.arg(match &k.example { Some(e) => format!("{}:{e}", k.theorem), None => k.theorem.clone() });
     }

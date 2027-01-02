@@ -110,6 +110,25 @@ text that runs code from being compiled, but its word list is not a sandbox: to
 contain step 3, set `LEANLIFT_SANDBOX` to a command prefix, for example `unshare -rn`
 (Linux, no network).
 
+### What is kept to save time
+
+- **The gate is compiled.** `lean --run ProofGate.lean` spends most of its time on the
+  gate's own source. `src/gate.rs` has Lean compile that source once, to
+  `lean/.native/`, and uses the program while the source and the toolchain are exactly
+  the same. `LEANLIFT_GATE=interpreted` turns this off, and what follows with it.
+- **The context stays loaded.** With a model, two programs hold the goal's context from
+  one attempt to the next: `ProofGate parser` for step 2, which never elaborates a
+  model's text, and `lean/Rehearse.lean` for step 3, in the sandbox if there is one.
+  `Rehearse` runs the model's text and is not trusted. It can only refuse: a proof it
+  lets through is compiled again by a new `lean`, and step 4 is always a new process.
+- **Lake is asked once** for the environment of Aeneas's packages.
+
+`tests/gate.sh` checks that none of this changes an answer.
+
+`lean/.native/` is ignored by git, so a program changed there would not show in a diff as
+a changed gate would. Whoever can write to the checkout can do either; to start clean,
+delete the folder.
+
 The parser and the kernel exist only in Lean, so `ProofGate.lean` is Lean. The rest
 is Rust, in `src/propose.rs`. Nothing uses Python.
 

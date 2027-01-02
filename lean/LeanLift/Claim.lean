@@ -8,7 +8,7 @@
 
       theorem step_mono_holds : not_vacuous% step_mono := fun h => h 3 5 (by decide)
 -/
-import Lean
+import Lean.Elab.Command
 open Lean Elab
 
 namespace LeanLift
