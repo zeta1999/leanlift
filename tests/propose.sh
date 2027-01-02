@@ -100,7 +100,12 @@ put(){ printf '%s%s\n' "$head4" "$2" > "$G/$1.lean"; }
 put Ref    "$T4 by sorry"
 put good   "$T4 by unfold f; exact ⟨rfl, rfl⟩"
 put sorry  "$T4 by exact ⟨rfl, sorry⟩"
-put native "$T4 by
+# Lean 4.38 refuses `native_decide` by itself unless this option is on. Turn it on
+# where it exists, so that a native proof still reaches the final check.
+echo 'set_option trustEvalAsAxioms true' > "$G/Opt.lean"
+NATIVE=; lean "$G/Opt.lean" > /dev/null 2>&1 && NATIVE="set_option trustEvalAsAxioms true in
+"
+put native "$NATIVE$T4 by
   have : 2 + 2 = 4 := by native_decide
   exact ⟨rfl, rfl⟩"
 put axiom  "axiom a (n : Nat) : n + 0 = n
